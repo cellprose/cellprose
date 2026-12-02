@@ -1,0 +1,33 @@
+name: Publish to MCP Registry
+
+# Run by hand (Actions > Publish to MCP Registry > Run workflow) after a release is on PyPI. It publishes server.json
+# to the official MCP Registry with GitHub OIDC, so no token is needed. The registry grants io.github.cellprose/*
+# to workflows that run in this repository. Nothing is sent until a maintainer approves the `release` environment.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: server.json version matches PyPI
+        run: |
+          reg=$(python3 -c "import json;print(json.load(open('server.json'))['version'])")
+          curl -fsS "https://pypi.org/pypi/cellprose/$reg/json" >/dev/null
+          echo "server.json $reg is on PyPI"
+      - name: Install mcp-publisher
+        run: |
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+      - name: Log in with OIDC
+        run: ./mcp-publisher login github-oidc
+      - name: Publish
+        run: ./mcp-publisher publish
