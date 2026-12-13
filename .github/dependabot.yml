@@ -6,6 +6,8 @@ updates:
   - package-ecosystem: pip
     directory: /
     schedule: { interval: weekly }
+    ignore:
+      - dependency-name: markitdown      # pinned: version 0.1.7 made the benchmark's baseline files (docs/PROTOCOL.md)
   - package-ecosystem: npm
     directory: /site
     schedule: { interval: weekly }
