@@ -16,7 +16,7 @@ neither the engine nor the agent were developed against?
 | Code under test | `src/cellprose/engine/` and `benchmarks/bench2/` at commit `0342da4` of `cellprose/cellprose` branch `claude/project-thread-6vzj7g` |
 | Arms | `cp_ask` (shipped `ask`: slice, one plan call, engine, one repair), `xlsx_pro` (bash with python3, openpyxl, pandas, formulas, LibreOffice; read_file, view_xlsx, recalc; 40 turns, $1 per call), `cp_full` (the whole workbook as Cellprose in the prompt), `cp_lean` (index in the prompt, read_ranges, find, trace, whatif; the lean agent of Addendum A) |
 | Models | Claude Haiku 5.5, GPT-6 Luna, Claude Sonnet 5.5, GPT-6.1 Sol, at the model ids in `benchmarks/runner/models.py` at commit `0342da4` |
-| Repeats | 2 on Haiku and Luna, 1 on Sonnet and Sol |
+| Repeats | 2 on every model |
 | Mode | batch: one call per (arm, model, workbook, repeat) answers all the workbook's questions, as in the published benchmark |
 | Pricing | every token at list price, uncached, from `benchmarks/runner/models.py`; billed cost reported beside it |
 | Scoring | `benchmarks/bench2/score2.py`: exact match (list equals the truth set; value within 0.5% relative for non-integers, 0.01 for integers; strings case-insensitive). F1 for lists is reported beside it |
@@ -65,7 +65,7 @@ the number. "More accurate" is never claimed unless the interval excludes zero. 
 - The generated families have the same layouts as the research set, so 23 of the 105 distinct question texts also appear
   in it (structure questions such as "which cells hold typed-in numbers in this range"); values, sizes of some tables
   and the other questions differ, and the real workbooks are all new. Counted as a limit, not hidden.
-- One session, two repeats on the cheap models and one on the strong ones; spread is reported where there are repeats.
+- One session and two repeats per model; spread is reported for every model.
 - `xlsx_pro` is the strongest agent *we* could build, not a vendor's product.
 - Cost per correct answer at list price for these workloads is a fraction of a cent on Haiku and Luna.
 - Latency is reported and is not a gate; the research study found `ask` not faster than `xlsx_pro`.
@@ -73,4 +73,4 @@ the number. "More accurate" is never claimed unless the interval excludes zero. 
 
 ## Amendments before the freeze
 
-(none)
+- 2026-12-15 (before any model call): repeats raised from 1 to 2 on Sonnet and Sol, at the owner's request; spend cap $28.
