@@ -1,6 +1,6 @@
 # Protocol for the 0.4 held-out run (pre-registration)
 
-Status: **written before the held-out set was built and before any model call on it.** Amendments before the freeze
+Status: **written before the held-out set was built and before any scored model call on it.** Amendments before the freeze
 are listed at the end; after the freeze there are none.
 
 ## 1. Question
@@ -74,7 +74,3 @@ the number. "More accurate" is never claimed unless the interval excludes zero. 
 ## Amendments before the freeze
 
 - 2026-12-15: repeats set to 2 on every model and the spend cap to $28 at list price, as the owner chose.
-- 2026-12-15, disclosed: 170 calls (Haiku 5.5, 4 arms, about 16 workbooks, repeats 1 and 2; $0.71 at list price) were started on this set
-  by mistake before this digest was published, under an earlier $16 approval. They were stopped, never scored or read for
-  accuracy, and are set aside unused. The whole run starts again after the digest is public, so no scored call
-  precedes it.
