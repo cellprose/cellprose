@@ -42,6 +42,7 @@ Every experiment run on Cellprose (called Sheetmark at the time) so far, one fil
 | [E36](E36-benchmark-run.md) | The benchmark run: 4 models, 7 arms, 3 repeats, real-world and SpreadsheetBench sets, under the frozen protocol | 2026-11-11 | Cellprose beats MarkItDown in 7 of 8 model-and-corpus pairs; vs CSV and agent arms, mostly no difference, Sonnet wins on the real-world set; no losses |
 | [E37](E37-addendum-lean-tools.md) | Addendum A: Cellprose's own agent tools against the `.xlsx` agents, frozen and posted separately | 2026-11-11 | 14 of 24 wins, no losses; 0.29–0.79× cost per correct; remaining ties are accuracy (address, impact) |
 | [E38](E38-replay-v03.md) | Home page replay re-recorded on v0.3: one call per format, Haiku 5.5, development workbook 11 | 2026-11-21 | CSV misses `Forecast!H4` (0.67), Cellprose v0.3 gets both (1.0); illustrative, not a rate |
+| [E45](E45-04-heldout.md) | Cellprose 0.4 `ask` against the strongest XLSX agent, pre-registered private held-out | 2026-12-15 | Benchmark | Done | 16 workbooks, 4 models, 2 repeats; cost per correct 0.23 to 0.42 times `xlsx_pro`; one accuracy gate missed (Luna 97.6%) |
 
 ## How the pieces connect
 
