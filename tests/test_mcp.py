@@ -30,7 +30,7 @@ def test_tools_listed():
     async def fn(s):
         tools = await s.list_tools()
         return {t.name for t in tools.tools}
-    assert anyio.run(_session_run, fn) == {"list_sheets", "index_workbook", "read_ranges", "read_workbook", "write_cells", "outline_workbook", "find_cells", "trace_cell", "whatif"}
+    assert anyio.run(_session_run, fn) == {"list_sheets", "index_workbook", "read_ranges", "read_workbook", "write_cells", "outline_workbook", "find_cells", "trace_cell", "whatif", "query_table", "calculate", "audit_workbook", "ask_workbook"}
 
 
 def test_list_and_read(tmp_path):
@@ -141,3 +141,16 @@ def test_lean_kit_matches_the_benchmarked_tools(tmp_path):
     assert "# Sheet: Summary" in rng and "# Sheet: Inputs" in rng and "```formats" not in rng
     assert tr == tools.trace(book, "Summary!B2", compact=True)
     assert getattr(bad, "is_error", None) or getattr(bad, "isError", False)
+
+
+def test_exact_tools_need_no_model(tmp_path):
+    book = tmp_path / "sales.xlsx"
+    shutil.copy(BENCH / "01_sales_log.xlsx", book)
+
+    async def fn(s):
+        n = _text(await s.call_tool("query_table", {"path": str(book), "table": "Sales", "agg": "count"}))
+        a = _text(await s.call_tool("audit_workbook", {"path": str(book)}))
+        c = _text(await s.call_tool("calculate", {"path": str(book), "expr": "1+2*3"}))
+        return n, a, c
+    n, a, c = anyio.run(_session_run, fn)
+    assert float(n) > 0 and "override:" in a and float(c) == 7

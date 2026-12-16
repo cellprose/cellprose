@@ -12,7 +12,7 @@ from .recalc import discard
 from .writer import VERSION, Options, dumps_workbook, load_pair, needs_recalc, restore_external
 
 __all__ = ["dumps", "load", "load_file", "Workbook", "ParseError", "CompactProfileError", "VERSION", "Options"]
-__version__ = "0.3.2"
+__version__ = "0.4.0"
 
 
 def dumps(path: str | Path, *, sheets: list[str] | None = None, cell_range: str | None = None,

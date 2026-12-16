@@ -1,0 +1,338 @@
+"""WorkbookModel: one pass over a workbook that every deterministic operation reuses.
+
+Holds, per cell: the cached value, the formula (if any), its direct precedents (ranges and defined names expanded, whole
+rows and columns clipped to the sheet's used range) and an R1C1 pattern, so copy-filled formulas compare equal. The
+dependents index is built lazily. Addresses are `Sheet!A1` with the sheet name unquoted.
+
+The model is built from the same openpyxl load the Cellprose writer uses (`cellprose.writer.load_pair`), so what the
+engine says about a cell is what the Cellprose text shows for it.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+import sys
+import time
+from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from openpyxl.formula.tokenizer import Tokenizer
+from openpyxl.utils import get_column_letter as L
+from openpyxl.utils import range_boundaries
+from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
+
+from ..writer import is_formula_cell, load_pair
+
+MAX_EXPAND = 50_000          # cells one reference may expand to (as in cellprose.tools)
+CELL_RE = re.compile(r"^\$?([A-Z]{1,3})\$?(\d+)$")
+VOLATILE = re.compile(r"\b(RAND|RANDBETWEEN|NOW|TODAY|OFFSET|INDIRECT|CELL|INFO)\s*\(", re.I)
+
+
+def addr(sheet: str, r: int, c: int) -> str:
+    return f"{sheet}!{L(c)}{r}"
+
+
+def parse_addr(a: str) -> tuple[str, int, int]:
+    sh, coord = a.rsplit("!", 1)
+    col, row = coordinate_from_string(coord.replace("$", ""))
+    return sh.strip("'"), row, column_index_from_string(col)
+
+
+def is_num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+@dataclass
+class Ref:
+    """One reference inside a formula: a rectangle on a sheet, with which ends are absolute."""
+    sheet: str
+    c1: int
+    r1: int
+    c2: int
+    r2: int
+    text: str                   # as written (after name resolution)
+    abs_c1: bool = False
+    abs_r1: bool = False
+    abs_c2: bool = False
+    abs_r2: bool = False
+    qualified: bool = False     # written with a sheet name
+    via_name: str | None = None
+
+    @property
+    def size(self) -> int:
+        return (self.c2 - self.c1 + 1) * (self.r2 - self.r1 + 1)
+
+    def cells(self):
+        for r in range(self.r1, self.r2 + 1):
+            for c in range(self.c1, self.c2 + 1):
+                yield addr(self.sheet, r, c)
+
+    def contains(self, sheet: str, r: int, c: int) -> bool:
+        return sheet == self.sheet and self.r1 <= r <= self.r2 and self.c1 <= c <= self.c2
+
+
+@dataclass
+class WorkbookModel:
+    path: Path
+    sheets: list[str]
+    values: dict[str, object]                 # every non-empty cell: cached value (formulas) or typed value
+    formulas: dict[str, str]                  # formula cells: text without the leading "="
+    refs: dict[str, list[Ref]]                # formula cell -> references it reads
+    dims: dict[str, tuple[int, int]]          # sheet -> (max_row, max_col)
+    names: dict[str, str]                     # defined name (lower) -> target text
+    number_formats: dict[str, str] = field(default_factory=dict)
+    sheet_state: dict[str, str] = field(default_factory=dict)
+    build_seconds: float = 0.0
+    sha256: str = ""
+    _dependents: dict[str, set[str]] | None = None
+    _r1c1: dict[str, str] | None = None
+
+    # ------------------------------------------------------------------ basic queries
+    def is_formula(self, a: str) -> bool:
+        return a in self.formulas
+
+    def is_typed_number(self, a: str) -> bool:
+        return a not in self.formulas and is_num(self.values.get(a))
+
+    def cells_of(self, sheet: str):
+        pre = sheet + "!"
+        return [a for a in self.values if a.startswith(pre)]
+
+    def resolve_sheet(self, name: str) -> str:
+        n = name.strip().strip("'").strip('"').replace("''", "'")
+        for s in self.sheets:
+            if s == n:
+                return s
+        for s in self.sheets:
+            if s.lower() == n.lower():
+                return s
+        for s in self.sheets:       # ' Volume Assumptions' is written 'Volume Assumptions' by some tools
+            if s.strip().lower() == n.lower():
+                return s
+        raise KeyError(f"no sheet {name!r}; sheets are {self.sheets}")
+
+    def norm(self, a: str, default_sheet: str | None = None) -> str:
+        """Canonical `Sheet!A1` for an address written any common way ('Sheet name'!$B$4, b4, ...)."""
+        a = a.strip().replace("$", "")
+        if "!" in a:
+            sh, coord = a.rsplit("!", 1)
+            sh = self.resolve_sheet(sh)
+        else:
+            sh, coord = default_sheet or self.sheets[0], a
+        col, row = coordinate_from_string(coord.upper())
+        return f"{sh}!{col}{row}"
+
+    # ------------------------------------------------------------------ graph
+    def precedents(self, a: str) -> set[str]:
+        out = set()
+        for ref in self.refs.get(a, ()):
+            if ref.size <= MAX_EXPAND:
+                out.update(ref.cells())
+        return out
+
+    @property
+    def dependents_index(self) -> dict[str, set[str]]:
+        if self._dependents is None:
+            idx: dict[str, set[str]] = defaultdict(set)
+            for f, refs in self.refs.items():
+                for ref in refs:
+                    if ref.size > MAX_EXPAND:
+                        continue
+                    for p in ref.cells():
+                        idx[p].add(f)
+            self._dependents = dict(idx)
+        return self._dependents
+
+    def dependents(self, a: str, transitive: bool = False) -> set[str]:
+        idx = self.dependents_index
+        seen: set[str] = set()
+        todo = [a]
+        while todo:
+            cur = todo.pop()
+            for d in idx.get(cur, ()):
+                if d not in seen:
+                    seen.add(d)
+                    if transitive:
+                        todo.append(d)
+        seen.discard(a)
+        return seen
+
+    def transitive_precedents(self, a: str, limit: int = 100_000) -> set[str]:
+        seen: set[str] = set()
+        todo = [a]
+        while todo and len(seen) < limit:
+            cur = todo.pop()
+            for p in self.precedents(cur):
+                if p not in seen:
+                    seen.add(p)
+                    if p in self.formulas:
+                        todo.append(p)
+        seen.discard(a)
+        return seen
+
+    # ------------------------------------------------------------------ R1C1 patterns
+    def r1c1(self, a: str) -> str | None:
+        """The formula at `a` with relative references written as offsets, so a copy-filled block shares one pattern."""
+        if self._r1c1 is None:
+            self._r1c1 = {}
+        if a in self._r1c1:
+            return self._r1c1[a]
+        f = self.formulas.get(a)
+        if f is None:
+            return None
+        sh, r0, c0 = parse_addr(a)
+        out = []
+        try:
+            items = Tokenizer("=" + f).items
+        except Exception:
+            self._r1c1[a] = f
+            return f
+        for t in items:
+            if t.type == "OPERAND" and t.subtype == "RANGE":
+                out.append(_r1c1_ref(t.value, r0, c0))
+            else:
+                out.append(t.value)
+        pat = "".join(out)
+        self._r1c1[a] = pat
+        return pat
+
+    # ------------------------------------------------------------------ summary
+    def stats(self) -> dict:
+        return {"sheets": len(self.sheets), "cells": len(self.values), "formulas": len(self.formulas),
+                "typed_numbers": sum(1 for a, v in self.values.items() if a not in self.formulas and is_num(v)),
+                "build_seconds": round(self.build_seconds, 3)}
+
+
+_PART = re.compile(r"^(\$?)([A-Z]{1,3})?(\$?)(\d+)?$")
+
+
+def _r1c1_ref(text: str, r0: int, c0: int) -> str:
+    """`B4` in C5 -> `R[-1]C[-1]`; `$B$4` -> `R4C2`; names and anything unparsed are kept as written."""
+    sheet = ""
+    body = text
+    if "!" in text:
+        sheet, body = text.rsplit("!", 1)
+        sheet += "!"
+    parts = body.split(":")
+    conv = []
+    for p in parts:
+        m = _PART.match(p.upper())
+        if not m or (m.group(2) is None and m.group(4) is None):
+            return text
+        ca, col, ra, row = m.groups()
+        s = ""
+        if row is not None:
+            s += f"R{row}" if ra else f"R[{int(row) - r0}]"
+        if col is not None:
+            ci = column_index_from_string(col)
+            s += f"C{ci}" if ca else f"C[{ci - c0}]"
+        conv.append(s)
+    return sheet + ":".join(conv)
+
+
+def _parse_range(text: str, host_sheet: str, model_dims: dict, sheets: list[str]) -> Ref | None:
+    """A reference token (no defined names) -> Ref, or None for external, structured or unparsable references."""
+    t = text.strip()
+    if "[" in t or "#REF" in t.upper():
+        return None                                   # another workbook, a structured reference or a broken one
+    qualified = "!" in t
+    if qualified:
+        sh, rng = t.rsplit("!", 1)
+        sh = sh.strip()
+        if sh.startswith("'") and sh.endswith("'"):
+            sh = sh[1:-1].replace("''", "'")
+        if ":" in sh:                                 # 3D reference Sheet1:Sheet3!A1
+            return None
+        match = next((s for s in sheets if s == sh), None) or next((s for s in sheets if s.lower() == sh.lower()), None)
+        if match is None:
+            return None
+        sh = match
+    else:
+        sh, rng = host_sheet, t
+    rng = rng.strip()
+    try:
+        c1, r1, c2, r2 = range_boundaries(rng.replace("$", ""))
+    except Exception:
+        return None
+    max_r, max_c = model_dims.get(sh, (1, 1))
+    c1, r1 = c1 or 1, r1 or 1
+    c2 = min(c2 or max_c, max_c) if c2 is None or (c2 or 0) > max_c else c2
+    r2 = min(r2 or max_r, max_r) if r2 is None or (r2 or 0) > max_r else r2
+    ends = rng.split(":")
+    a1 = ends[0]
+    a2 = ends[-1]
+    return Ref(sh, c1, r1, max(c1, c2), max(r1, r2), text, abs_c1=a1.startswith("$"),
+               abs_r1="$" in a1.lstrip("$"), abs_c2=a2.startswith("$"), abs_r2="$" in a2.lstrip("$"),
+               qualified=qualified)
+
+
+def _formula_refs(formula: str, host_sheet: str, names: dict, dims: dict, sheets: list[str]) -> list[Ref]:
+    out = []
+    try:
+        items = Tokenizer("=" + formula).items
+    except Exception:
+        return out
+    for t in items:
+        if t.type != "OPERAND" or t.subtype != "RANGE":
+            continue
+        v = t.value
+        via = None
+        target = names.get(v.lower())
+        if target is not None:
+            via, v = t.value, target.lstrip("=")
+        for part in v.split(","):
+            ref = _parse_range(part, host_sheet, dims, sheets)
+            if ref is not None:
+                ref.via_name = via
+                out.append(ref)
+    return out
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def load(path: str | Path) -> WorkbookModel:
+    """Build the model of an .xlsx file (one openpyxl load of formulas and one of cached values)."""
+    t0 = time.perf_counter()
+    path = Path(path)
+    fwb, vwb = load_pair(path)
+    sheets = [ws.title for ws in fwb.worksheets]
+    names = {n.lower(): d.attr_text for n, d in fwb.defined_names.items() if d.attr_text}
+    for ws in fwb.worksheets:                                 # sheet-scoped names shadow nothing at workbook level here
+        for n, d in ws.defined_names.items():
+            if d.attr_text and n.lower() not in names:
+                names[n.lower()] = d.attr_text
+    values, formulas, fmts, dims, state = {}, {}, {}, {}, {}
+    for fws in fwb.worksheets:
+        vws = vwb[fws.title]
+        dims[fws.title] = (fws.max_row, fws.max_column)
+        state[fws.title] = fws.sheet_state
+        for row in fws.iter_rows():
+            for c in row:
+                if c.value is None or c.value == "":
+                    continue
+                a = f"{fws.title}!{c.coordinate}"
+                if is_formula_cell(c):
+                    formulas[a] = c.value[1:]
+                    values[a] = vws[c.coordinate].value
+                elif hasattr(c.value, "text"):            # array or data-table formula object: keep its cached value
+                    values[a] = vws[c.coordinate].value
+                else:
+                    values[a] = c.value
+                if c.number_format and c.number_format != "General":
+                    fmts[a] = c.number_format
+    refs = {}
+    for a, f in formulas.items():
+        host = a.rsplit("!", 1)[0]
+        refs[a] = _formula_refs(f, host, names, dims, sheets)
+    m = WorkbookModel(path=path, sheets=sheets, values=values, formulas=formulas, refs=refs, dims=dims, names=names,
+                      number_formats=fmts, sheet_state=state)
+    m.sha256 = file_sha256(path)
+    m.build_seconds = time.perf_counter() - t0
+    return m

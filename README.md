@@ -25,6 +25,11 @@ question.
 - **Workbooks get real code review.** The files diff line by line, so a changed formula shows up in a pull request.
 - **It works for big workbooks too.** The MCP tools outline a workbook first, then read, find and trace only the
   ranges a question needs, so nothing has to be pasted whole.
+- **It can answer for the model.** New in 0.4: `cellprose ask` and the `ask_workbook` MCP tool have one model call
+  write a plan, and an exact engine runs it on the whole workbook, so counting, filtering, arithmetic and formula
+  tracing are not done in the model's head. `audit` and `query_table` need no model at all. See
+  [docs/ENGINE.md](https://github.com/cellprose/cellprose/blob/main/docs/ENGINE.md); on our own pre-registered private set it cost 0.23 to 0.42 times the strongest XLSX agent we built per correct
+  answer, with one accuracy gate missed (limits in [docs/ENGINE.md](https://github.com/cellprose/cellprose/blob/main/docs/ENGINE.md)).
 - **It plugs into agents.** An MCP server, adapters for MarkItDown, LangChain and LlamaIndex, and a dependency-free
   npm writer.
 - **The spec is open.** CC-BY-4.0, with a [conformance kit](https://github.com/cellprose/cellprose/blob/main/conformance/) so a second implementation can prove it

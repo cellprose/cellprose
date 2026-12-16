@@ -49,6 +49,13 @@ def _main(argv: list[str] | None = None) -> int:
     st.add_argument("files", nargs="+", type=Path)
     st.add_argument("--no-tokens", action="store_true", help="characters only (no tiktoken needed)")
     st.add_argument("--json", action="store_true", help="machine-readable output")
+    k = sub.add_parser("ask", help="answer questions about a workbook: one model call writes a plan, the engine runs it exactly")
+    k.add_argument("file", type=Path)
+    k.add_argument("questions", nargs="+")
+    k.add_argument("--model", default="anthropic:claude-haiku-5-5", help="anthropic:<model> or openai:<model> (needs that SDK and its API key)")
+    k.add_argument("--json", action="store_true", help="machine-readable output, including the operations that ran")
+    u = sub.add_parser("audit", help="list typed-in overrides, broken formula patterns, hard-coded literals and errors (no model call)")
+    u.add_argument("file", type=Path)
     sub.add_parser("pre-commit", help="write and stage a .sheet.md beside each staged .xlsx (used by the git hook)")
     g = sub.add_parser("git-setup", help="configure this repository: diff driver, .gitattributes and pre-commit hook")
     g.add_argument("--no-hook", action="store_true", help="only set up the diff driver")
@@ -64,6 +71,33 @@ def _main(argv: list[str] | None = None) -> int:
         mcp_main()
         return 0
 
+    if a.cmd in ("ask", "audit"):
+        try:
+            from . import engine as _engine      # absent from the skill's vendored copy of the package
+        except ImportError:
+            print(f"error: `cellprose {a.cmd}` needs the full package: pip install cellprose", file=sys.stderr)
+            return 1
+    if a.cmd == "ask":
+        import json
+        from .engine import ask
+        from .engine.providers import get_provider
+        res = ask(a.file, a.questions, get_provider(a.model))
+        if a.json:
+            print(json.dumps({"answers": res.answers, "model_calls": res.rounds, "input_tokens": res.input_tokens,
+                              "output_tokens": res.output_tokens, "operations": res.trace}, indent=2, default=str))
+        else:
+            for q in res.questions:
+                print(f"{q['q']}\n  {res.answers.get(q['id'], '(no answer: the plan failed twice; try a stronger model or ask differently)')}")
+            print(f"({res.rounds} model call(s), {res.input_tokens} input / {res.output_tokens} output tokens)", file=sys.stderr)
+        return 0
+    if a.cmd == "audit":
+        from .engine import lint
+        from .engine.model import load as load_model
+        found = lint.lint(load_model(a.file))
+        for f in found:
+            print(f"{f['cell']}\t{f['kind']}\t{f['severity']}\t{f['detail']}")
+        print(f"{len(found)} finding(s)", file=sys.stderr)
+        return 0
     if a.cmd in ("textconv", "pre-commit", "git-setup"):
         from . import gitflow
         if a.cmd == "textconv":
