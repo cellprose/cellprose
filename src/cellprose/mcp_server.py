@@ -50,6 +50,9 @@ For counting, summing or filtering rows of a table, or arithmetic over many cell
 instead of reading the rows: they compute exactly on the whole workbook and return one value. audit_workbook lists
 typed-in overrides, broken formula patterns and hard-coded literals. ask_workbook answers questions in one call
 (it needs an API key for a model); the tools above need none.
+To plan and execute with your own model instead (no key on the server): call workbook_slice once with all the
+questions, word for word, then send ONE run_plan with an operation for every question that needs computing; the
+engine runs them exactly on the whole workbook. Use read_ranges or find_cells only for cells the slice does not show.
 Use whatif to test a change without saving it.
 Use write_cells to change inputs or formulas; it recalculates and reports every cell whose value changed.
 """
@@ -340,6 +343,73 @@ def audit_workbook(path: str, check: str | None = None, sheet: str | None = None
         cells = run_operation(_resolve(path), {"op": "audit", "check": c, "sheet": sheet})
         out.append(f"{c}: {len(cells)}" + (" -> " + ", ".join(cells[:40]) + (" …" if len(cells) > 40 else "") if cells else ""))
     return "\n".join(out)
+
+
+MAX_PLAN_OPS = 50
+
+
+def _plan_ops() -> str:
+    """The operation grammar `ask` gives its model, minus {"answer"} and {"need"}: here the client model answers itself
+    and reads more cells with read_ranges or find_cells."""
+    from .engine import plan as P
+    lines = [line for line in P.OPS.splitlines()[1:]
+             if not line.lstrip().startswith(('{"answer"', '{"need"', '{"op": "need"')) and "called once more" not in line]
+    return "\n".join(["Each operation is one of:", *lines])
+
+
+def _slice_description() -> str:
+    from .engine import plan as P
+    return ("The part of a workbook these questions are about, as Cellprose text: an index of every sheet and region, "
+            "then the regions the questions point to (the whole workbook when it is small). It is the slice "
+            "ask_workbook sends its model. Pass every question's full text, word for word: the slice is chosen from "
+            "their words. Then send ONE run_plan call with an operation for every question that needs computing, "
+            "tracing or more than one or two numbers. " + P.FORMAT_NOTE)
+
+
+def _run_plan_description() -> str:
+    return ("Run engine operations exactly on the whole workbook and return each result, with no model call. Call "
+            "workbook_slice first with the questions word for word, then send ONE run_plan with an operation for every "
+            "question that needs computing, tracing or more than one or two numbers, and answer from the results. "
+            f"`plan` maps your own ids (q1, q2, ...) to one operation each, at most {MAX_PLAN_OPS}. Returns JSON "
+            '{id: result}, or {id: {"error": message}} for an operation that failed.\n' + _plan_ops())
+
+
+@server.tool(description=_slice_description(), annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+@_user_errors
+def workbook_slice(path: str, questions: list[str]) -> str:
+    from .engine import _model
+    from .engine.context import focused
+    qs = [str(q).strip() for q in questions or [] if str(q).strip()]
+    if not qs:
+        raise ValueError("Give at least one question, word for word")
+    p = _resolve(path)
+    return focused(p, _model(p), qs, budget=6000).text
+
+
+@server.tool(description=_run_plan_description(), annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+@_user_errors
+def run_plan(path: str, plan: dict[str, Any]) -> str:
+    import json
+    from .engine import _model, execute
+    if isinstance(plan, str):
+        try:
+            plan = json.loads(plan)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"`plan` is not valid JSON: {e}") from e
+    if not isinstance(plan, dict) or not plan:
+        raise ValueError("`plan` must be an object of id -> operation")
+    if len(plan) > MAX_PLAN_OPS:
+        raise ValueError(f"At most {MAX_PLAN_OPS} operations per plan (got {len(plan)}); split it into several calls")
+    p = _resolve(path)
+    m = _model(p)
+    out: dict[str, Any] = {}
+    for k, op in plan.items():
+        if not isinstance(op, dict) or "op" not in op:
+            out[str(k)] = {"error": 'each operation is an object with an "op", like {"op": "value", "cell": "Sheet1!B5"}'}
+            continue
+        res, err = execute.run(m, op)
+        out[str(k)] = {"error": err} if err else res
+    return json.dumps(out, default=str)
 
 
 @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
