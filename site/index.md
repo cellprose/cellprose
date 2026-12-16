@@ -18,7 +18,7 @@ titleTemplate: Spreadsheets models read right
 
 <LiveBlock id="ways" win="Two ways to use it">
   <div class="sec-head"><div class="eyebrow">Two ways to use it</div><h2>Whole workbook, or index first and pick sections.</h2>
-    <p class="lede">Both read the same text. Choose by the size of the workbook and the question.</p></div>
+    <p class="lede">Both read the same text. Choose by the size of the workbook and the question. New in 0.4: <a href="./guide/ask">let it answer</a>, with one model call writing a plan and an exact engine running it.</p></div>
 
 <div class="ways">
   <div class="card way">
@@ -32,7 +32,7 @@ titleTemplate: Spreadsheets models read right
     <div class="way-tag">With its own tools</div>
     <dl>
       <dt>Best for</dt><dd>Large or multi-sheet workbooks, questions about a few ranges, tracing, what-ifs and edits.</dd>
-      <dt>How</dt><dd><code>cellprose-mcp</code>: <code>index_workbook</code>, then <code>read_ranges</code>, <code>find_cells</code>, <code>trace_cell</code>.</dd>
+      <dt>How</dt><dd><code>cellprose-mcp</code>: <code>index_workbook</code>, then <code>read_ranges</code>, <code>find_cells</code>, <code>trace_cell</code>; exact <code>query_table</code> and <code>calculate</code> since 0.4.</dd>
     </dl>
   </div>
 </div>

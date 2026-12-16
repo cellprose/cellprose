@@ -171,7 +171,8 @@ The order is spec, reader and writer, then the surfaces that put the format in f
 4. **GitHub workflow.** Git diff driver and pre-commit hook, so .xlsx files in a repo get a readable twin and readable diffs; then an interactive viewer that adds spreadsheet behaviour to rendered `.sheet.md` tables (click a cell for its address and formula, copy ranges as a grid, highlight a formula's inputs).
 5. **Agent surfaces.** MCP server and agent skill.
 6. **Wider benchmark.** OpenAI and open-weight models, real-world workbooks, larger sheets for the compact profile.
-7. **v1.0.** Freeze the spec once two independent writers pass the conformance kit. The second writer (JavaScript, [`js/`](../js/README.md)) passes it; the spec points it left open are listed there and should be settled, with kit cases, before the freeze.
+7. **Engine (0.4).** Done: a parsed model of the workbook with exact operations (`query`, `calc`, `audit`) and plan-and-execute `ask`, measured in a separate pre-registered run ([ENGINE.md](ENGINE.md), [E45](../experiments/E45-04-heldout.md)). The file format did not change.
+8. **v1.0.** Freeze the spec once two independent writers pass the conformance kit. The second writer (JavaScript, [`js/`](../js/README.md)) passes it; the spec points it left open are listed there and should be settled, with kit cases, before the freeze.
 
 ## Limitations and open questions
 

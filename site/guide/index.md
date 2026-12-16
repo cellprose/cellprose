@@ -39,7 +39,9 @@ Neither is the default. Choose by the size of the workbook and the question.
 
 </div>
 
-Both read the same text. The first sends it all at once; the second lets the model look things up. The when-to-use advice is guidance: the benchmark did not test where the crossover in workbook size lies. See [the benchmarks](/benchmarks) for the numbers and their limits.
+Both read the same text. The first sends it all at once; the second lets the model look things up. Since 0.4 there is
+a third option for questions with exact answers: [`cellprose ask`](/guide/ask), where one model call writes a plan and an
+engine runs it on the whole workbook. The when-to-use advice is guidance: the benchmark did not test where the crossover in workbook size lies. See [the benchmarks](/benchmarks) for the numbers and their limits.
 
 ## Quick start
 
