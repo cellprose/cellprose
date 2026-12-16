@@ -29,12 +29,12 @@ Front matter `cellprose: 0.3` (the reader also reads 0.2). A `# Sheet: <name>` h
 
 ## Branching discipline (always follow)
 
-- `main` is the stable release branch. It only receives merges from `integration` when cutting a release. Never commit or push to it directly.
-- `integration` is the stable development branch. Never commit to it directly either.
-- All work happens on a new branch cut from the latest `integration` (`git fetch origin && git checkout -b <type>/<short-name> origin/integration`), e.g. `feat/viewer-lib`, `fix/fmt-rounding`, `exp/e13-baselines`, `docs/spec-v0.2`, `chore/ci`.
-- When the work is done, push the branch and open a pull request into `integration`. CI must pass before it is merged.
-- After a merge, start the next piece of work from a fresh branch off the updated `integration`. Don't reuse old branches.
-- Releases: open a PR from `integration` into `main` once `integration` is green and stable, then tag the release (`v0.3.0`, …).
+- This public repository has one long-lived branch, `main`. Never commit or push to it directly.
+- All work happens on a new branch cut from the latest `main` (`git fetch origin && git checkout -b <type>/<short-name> origin/main`), e.g. `feat/viewer-lib`, `fix/fmt-rounding`, `exp/e13-baselines`, `docs/spec-v0.2`, `chore/ci`.
+- When the work is done, push the branch and open a pull request into `main`. CI must pass before it is merged.
+- After a merge, start the next piece of work from a fresh branch off the updated `main`. Don't reuse old branches.
+- Releases: tag a green `main` (`v0.4.0`, …); the release workflow checks every version against the tag.
+- Commits are authored by Utkarsh Gaikwad with his personal Gmail address, never a noreply or office address.
 
 ## Working rules
 
