@@ -7,6 +7,7 @@ function docsSidebar() {
       items: [
         { text: 'Why Cellprose', link: '/guide/' },
         { text: 'The format in ten minutes', link: '/guide/format' },
+        { text: 'Ask a workbook (0.4)', link: '/guide/ask' },
         { text: 'FAQ', link: '/guide/faq' },
       ],
     },
@@ -16,6 +17,8 @@ function docsSidebar() {
         { text: 'Specification v0.3', link: '/reference/spec' },
         { text: 'Design decisions', link: '/reference/design' },
         { text: 'Benchmark protocol', link: '/reference/protocol' },
+        { text: 'The engine (v0.4)', link: '/reference/engine' },
+        { text: 'Protocol for the 0.4 run', link: '/reference/protocol-04' },
       ],
     },
   ];
@@ -32,6 +35,9 @@ const PAGE_DESC: Record<string, string> = {
   'ecosystem.md': 'Cellprose works with Python, JavaScript, an MCP server, a LangChain loader, a GitHub viewer and an agent skill. Where to get each.',
   'guide/index.md': 'Why models read spreadsheets badly from CSV or raw .xlsx, and how Cellprose keeps the grid and puts the logic in a short block of fill ranges.',
   'guide/format.md': 'A walk through a real Cellprose file: front matter, sheet and region headings, compact tables, formula fill ranges, formats and names.',
+  'guide/ask.md': 'Cellprose 0.4: one model call writes a plan and an exact engine runs it on the whole workbook. How it works, the pre-registered private-set results with their limits, and what it does not do.',
+  'reference/engine.md': 'The Cellprose engine: the parsed workbook model, the operations a plan can call, the ask command and MCP tools, and what it does not do.',
+  'reference/protocol-04.md': 'Pre-registration of the Cellprose 0.4 held-out run: question, frozen code, arms, gates and limits, written before any scored call.',
   'guide/faq.md': 'Is Cellprose lossless, why not give a model the .xlsx, how does it compare with CSV, and other common questions.',
   'reference/spec.md': 'The Cellprose v0.3 specification: file layout, tables, formulas, formats, merges, comments, validation and names.',
   'reference/design.md': 'Cellprose design decisions: benchmark results, format choices, architecture and roadmap.',

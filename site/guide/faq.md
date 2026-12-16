@@ -19,3 +19,8 @@ The benchmark corpora are real-world and SpreadsheetBench workbooks (30 and 28),
 ## Is there a second implementation?
 
 Yes. A JavaScript writer in `js/`, written from the specification without reading the Python writer, passes the conformance kit byte for byte. It is what converts files in this site's [playground](/playground).
+
+## Can it answer questions for me?
+
+Since 0.4, `cellprose ask` does: one model call writes a plan of exact operations and an engine runs it on the whole workbook, so counting, filtering and arithmetic are not done in the model's head. It is cheaper per correct answer than the XLSX agent we built, on our own private set, with limits. See [Ask a workbook](/guide/ask).
+
