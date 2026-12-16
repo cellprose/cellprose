@@ -9,7 +9,7 @@ Cellprose (`.sheet.md`) is a Markdown text form of a workbook. It shows values w
 
 ## 1. Convert the workbook
 
-If the `cellprose` MCP tools are available, use them: `index_workbook`, then `read_ranges` for only the cells you need (`find_cells` and `trace_cell` help locate and follow them; `read_workbook` for a small file in one go), then `whatif` to try a change or `write_cells` to make one. For counts, filters, totals and other arithmetic, use the exact tools `query_table` and `calculate` instead of adding numbers yourself; `audit_workbook` lists overrides, broken patterns, hard-coded numbers and errors. Otherwise run the bundled script:
+If the `cellprose` MCP tools are available, use them: `index_workbook`, then `read_ranges` for only the cells you need (`find_cells` and `trace_cell` help locate and follow them; `read_workbook` for a small file in one go), then `whatif` to try a change or `write_cells` to make one. For counts, filters, totals and other arithmetic, use the exact tools `query_table` and `calculate` instead of adding numbers yourself; `audit_workbook` lists overrides, broken patterns, hard-coded numbers and errors. For several questions about one workbook, call `workbook_slice` once with all the questions word for word, then one `run_plan` with an operation for every question that needs computing. Otherwise run the bundled script:
 
 ```bash
 python3 scripts/cellprose_encode.py book.xlsx              # whole workbook to stdout

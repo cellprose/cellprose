@@ -52,7 +52,9 @@ Any `complete(system, prompt)` callable that returns an object with `.text` work
 
 The same operations are MCP tools that need no model: `query_table`, `calculate`, `audit_workbook`, next to the existing
 `trace_cell` and `whatif`. `ask_workbook` runs the whole flow and needs `CELLPROSE_MODEL` or a `model` argument, plus the
-provider's API key in the server's environment.
+provider's API key in the server's environment. `workbook_slice` and `run_plan` split that flow so the client's own model
+writes the plan: `workbook_slice` returns the slice `ask` would send, and `run_plan` runs one operation per id (every
+operation above except `need`, at most 50 a call) and returns the results, with no model key on the server.
 
 ## What it does not do
 

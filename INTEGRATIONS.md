@@ -5,7 +5,7 @@ Cellprose ships four things agents can use today:
 | Piece | What it gives an agent | Where |
 | --- | --- | --- |
 | `cellprose` CLI and Python library | Convert any .xlsx/.xlsm to Cellprose text; since 0.4, `ask` and `audit` | `src/cellprose/` |
-| MCP server (`cellprose-mcp`, or `cellprose mcp`) | Tools: `index_workbook`, `read_ranges`, `find_cells`, `trace_cell`, `whatif` (the kit the benchmark measured), plus `list_sheets`, `read_workbook`, `outline_workbook`, `write_cells`; since 0.4, the exact engine tools `query_table`, `calculate`, `audit_workbook` and `ask_workbook` | `src/cellprose/mcp_server.py` |
+| MCP server (`cellprose-mcp`, or `cellprose mcp`) | Tools: `index_workbook`, `read_ranges`, `find_cells`, `trace_cell`, `whatif` (the kit the benchmark measured), plus `list_sheets`, `read_workbook`, `outline_workbook`, `write_cells`; since 0.4, the exact engine tools `query_table`, `calculate`, `audit_workbook` and `ask_workbook`; `workbook_slice` and `run_plan` for plan-and-execute with the client's own model | `src/cellprose/mcp_server.py` |
 | Agent skill | Teaches a model to read the format, and bundles a converter script | `skills/cellprose/` |
 | Framework adapters | MarkItDown plugin; LangChain loader, splitter and `workbook_tools()`; LlamaIndex reader and `workbook_tools()` | `integrations/` |
 
@@ -71,6 +71,8 @@ claude mcp add cellprose -e CELLPROSE_ROOT="$HOME/work" -- cellprose-mcp
 | `calculate(path, expr)` | yes | Exact arithmetic over cells and ranges, e.g. `SUM(Sheet1!B2:B9)` (0.4) |
 | `audit_workbook(path, check?, sheet?)` | yes | Overrides, inconsistent formulas, hard-coded literals, errors and references to empty cells (0.4) |
 | `ask_workbook(path, questions, model?)` | yes | One model call writes a plan from a small slice; the engine runs it on the whole workbook (0.4). Needs `model` or `CELLPROSE_MODEL`, and that provider's SDK and API key in the server's environment |
+| `workbook_slice(path, questions)` | yes | The question-aware Cellprose slice `ask_workbook` sends its model (an index of every sheet and region, then the regions the questions point to). Pass the questions word for word |
+| `run_plan(path, plan)` | yes | Runs one engine operation per id (`value`, `calc`, `query`, `precedents`, `inputs`, `dependents`, `typed`, `whatif`, `audit`) on the whole workbook and returns `{id: result}`, or `{id: {"error": ...}}` for one that failed; at most 50 operations a call |
 
 `index_workbook`, `read_ranges`, `find_cells`, `trace_cell` and `whatif` return what the benchmark's
 "Cellprose with its own tools" arm saw, except that the text says `read_ranges` where the arm's tool was `read_range`, and
@@ -82,6 +84,10 @@ the index was in the first message; with the server, the model calls `index_work
 The 0.4 engine tools were measured separately, in a pre-registered run on a private set: `ask` cost 0.23 to 0.42 times
 the strongest XLSX agent we built per correct answer, at accuracy within 0.4 points, and missed one accuracy gate
 ([docs/ENGINE.md](docs/ENGINE.md), `experiments/E45-04-heldout.md`).
+
+`workbook_slice` and `run_plan` let the client's own model do what `ask_workbook` does, with no model key on the server:
+call `workbook_slice` once with all the questions, then send one `run_plan` with an operation for every question that
+needs computing, and answer from the results. The published cost figures above are for `ask`, not for this split.
 
 Works with MCP Python SDK 1.x and 2.x.
 

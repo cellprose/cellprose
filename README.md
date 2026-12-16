@@ -27,7 +27,8 @@ question.
   ranges a question needs, so nothing has to be pasted whole.
 - **It can answer for the model.** New in 0.4: `cellprose ask` and the `ask_workbook` MCP tool have one model call
   write a plan, and an exact engine runs it on the whole workbook, so counting, filtering, arithmetic and formula
-  tracing are not done in the model's head. `audit` and `query_table` need no model at all. See
+  tracing are not done in the model's head. `audit` and `query_table` need no model at all, and `workbook_slice`
+  plus `run_plan` let an MCP client's own model write the plan, with no model key on the server. See
   [docs/ENGINE.md](https://github.com/cellprose/cellprose/blob/main/docs/ENGINE.md); on our own pre-registered private set it cost 58–77% less (0.23 to 0.42 times) than the strongest XLSX agent we built per correct
   answer, with one accuracy gate missed (limits in [docs/ENGINE.md](https://github.com/cellprose/cellprose/blob/main/docs/ENGINE.md)).
 - **It plugs into agents.** An MCP server, adapters for MarkItDown, LangChain and LlamaIndex, and a dependency-free

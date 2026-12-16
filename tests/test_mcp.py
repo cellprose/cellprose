@@ -30,7 +30,7 @@ def test_tools_listed():
     async def fn(s):
         tools = await s.list_tools()
         return {t.name for t in tools.tools}
-    assert anyio.run(_session_run, fn) == {"list_sheets", "index_workbook", "read_ranges", "read_workbook", "write_cells", "outline_workbook", "find_cells", "trace_cell", "whatif", "query_table", "calculate", "audit_workbook", "ask_workbook"}
+    assert anyio.run(_session_run, fn) == {"list_sheets", "index_workbook", "read_ranges", "read_workbook", "write_cells", "outline_workbook", "find_cells", "trace_cell", "whatif", "query_table", "calculate", "audit_workbook", "ask_workbook", "workbook_slice", "run_plan"}
 
 
 def test_list_and_read(tmp_path):
@@ -154,3 +154,60 @@ def test_exact_tools_need_no_model(tmp_path):
         return n, a, c
     n, a, c = anyio.run(_session_run, fn)
     assert float(n) > 0 and "override:" in a and float(c) == 7
+
+
+def test_workbook_slice_is_what_ask_sends(tmp_path):
+    from cellprose.engine import _model
+    from cellprose.engine.context import focused
+    book = tmp_path / "model.xlsx"
+    shutil.copy(BENCH / "05_multisheet_model.xlsx", book)
+    qs = ["What is total revenue in the Summary sheet?", "Which inputs drive Summary!B2?"]
+
+    async def fn(s):
+        text = _text(await s.call_tool("workbook_slice", {"path": str(book), "questions": qs}))
+        empty = await s.call_tool("workbook_slice", {"path": str(book), "questions": []})
+        return text, empty
+    text, empty = anyio.run(_session_run, fn)
+    assert "# Sheet: Summary" in text and "# Sheet: Inputs" in text
+    assert text == focused(book, _model(book), qs, budget=6000).text
+    assert getattr(empty, "is_error", None) or getattr(empty, "isError", False)
+
+
+def test_run_plan_is_exact_and_reports_errors_per_operation(tmp_path):
+    import json
+    import openpyxl
+    book = tmp_path / "sales.xlsx"
+    shutil.copy(BENCH / "01_sales_log.xlsx", book)
+    ws = openpyxl.load_workbook(book, data_only=True)["Sales"]
+    rows = list(ws.iter_rows(min_row=2, values_only=True))
+    west_units = sum(r[5] for r in rows if r[2] == "West" and isinstance(r[5], (int, float)))
+    plan = {"q1": {"op": "value", "cell": "Sales!F2"},
+            "q2": {"op": "calc", "expr": "Sales!F2*Sales!G2"},
+            "q3": {"op": "query", "table": "Sales", "where": [["Region", "=", "West"]], "agg": "sum", "column": "Units"},
+            "q4": {"op": "value", "cell": "Nowhere!A1"},
+            "q5": "not an operation"}
+
+    async def fn(s):
+        return _text(await s.call_tool("run_plan", {"path": str(book), "plan": plan}))
+    out = json.loads(anyio.run(_session_run, fn))
+    assert set(out) == set(plan)
+    assert out["q1"] == rows[0][5]
+    assert out["q2"] == rows[0][5] * rows[0][6]
+    assert out["q3"] == west_units
+    assert set(out["q4"]) == {"error"} and set(out["q5"]) == {"error"}
+
+
+def test_run_plan_caps_the_operation_count(tmp_path):
+    from cellprose.mcp_server import MAX_PLAN_OPS
+    book = tmp_path / "sales.xlsx"
+    shutil.copy(BENCH / "01_sales_log.xlsx", book)
+    plan = {f"q{i}": {"op": "calc", "expr": "1+1"} for i in range(MAX_PLAN_OPS + 1)}
+
+    async def fn(s):
+        ok = _text(await s.call_tool("run_plan", {"path": str(book), "plan": dict(list(plan.items())[:MAX_PLAN_OPS])}))
+        over = await s.call_tool("run_plan", {"path": str(book), "plan": plan})
+        return ok, over
+    ok, over = anyio.run(_session_run, fn)
+    assert ok.count('"q') == MAX_PLAN_OPS
+    assert getattr(over, "is_error", None) or getattr(over, "isError", False)
+    assert f"At most {MAX_PLAN_OPS}" in _text(over)
