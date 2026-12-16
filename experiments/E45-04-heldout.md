@@ -39,7 +39,12 @@ more per correct answer than `cp_ask` on every model (see `score.md`).
 no less accurate on any model beyond 0.4 points. It does not support "more accurate": the intervals on accuracy overlap
 and the differences are a few questions. Luna's accuracy missed the pre-registered 98% bar.
 
+## Deviation from the protocol
+170 calls (Claude Haiku 5.5, all four arms, $0.71 at list price) were started on this set by mistake before the digest was posted. They were stopped, never scored or read for accuracy, and set aside; the whole run was started again after the digest was public. A note saying so was drafted into the protocol and taken out before the digest was posted, so it is disclosed here instead. The digest's hash is of the protocol without that note (commit `22cd251`); the
+note itself is in commit `5dcb9b9`.
+
 ## Limits (as pre-registered, plus what the run showed)
+- Some ground truth comes from the same code `ask` runs: structure questions (which inputs feed a cell, which cells are overrides) from Cellprose's formula graph, and what-if answers from the same LibreOffice recalculation the engine uses. `xlsx_pro` had to reach the same answers its own way.
 - We wrote the set; no outside party wrote questions, and explanation, judgment, charts and pivots are not in it.
 - 23 of 105 distinct question texts also appear in the earlier research held-out (same generated layouts); values and the real
   workbooks differ.

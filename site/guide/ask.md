@@ -18,7 +18,7 @@ The full description is in [the engine reference](/reference/engine).
 ## What we measured
 
 A pre-registered run on a new private set, separate from the 11 November run. The protocol was written and its digest
-posted before any scored call: [protocol](/reference/protocol-04) and the [public gist](https://gist.github.com/Utkarsh-Gaikwad/d2f5b0f09bf2ae18a647f7510ec8921c).
+posted before any scored call (see the first limit below): [protocol](/reference/protocol-04) and the [public gist](https://gist.github.com/Utkarsh-Gaikwad/d2f5b0f09bf2ae18a647f7510ec8921c).
 16 workbooks (12 generated, 4 real), 127 questions, four models, two repeats, 512 calls, every token priced uncached.
 `ask` against `xlsx_pro`, the strongest XLSX agent we could build (a shell with Python, openpyxl, pandas and
 LibreOffice, 40 turns):
@@ -36,6 +36,8 @@ The accuracy differences are a few questions, so the claim is "cheaper at equal 
 
 ## Limits
 
+- 170 calls (Claude Haiku 5.5, all four arms, $0.71 at list price) were started on this set by mistake before the digest was posted. They were stopped, never scored or read for accuracy, and set aside; the whole run was started again after the digest was public. A note saying so was drafted into the protocol and taken out before the digest was posted, so it is disclosed here instead.
+- Some ground truth comes from the same code `ask` runs: structure questions (which inputs feed a cell, which cells are overrides) from Cellprose's formula graph, and what-if answers from the same LibreOffice recalculation the engine uses. `xlsx_pro` had to reach the same answers its own way.
 - We wrote the set. No outside party wrote questions, and explanation, judgment, charts and pivots are not in it.
 - 23 of the 105 distinct question texts also appear in an earlier research set that used the same generated layouts.
 - One session and two repeats per model.
