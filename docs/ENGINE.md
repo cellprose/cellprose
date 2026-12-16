@@ -65,11 +65,11 @@ provider's API key in the server's environment.
 
 ## Evidence
 
-The design comes from the research in `experiments/E40` to `E44` (sheetmark repository, merged as PR #93): on 16
+The design comes from earlier research (experiments E40 to E44, in a private development repository): on 16
 private held-out workbooks, plan-and-execute cost 0.29 to 0.46 times the strongest XLSX agent built for the study per
 correct answer at list price, at equal or higher accuracy. That study's limits stand: our own benchmark, one session, one
 repeat on the strong models, accuracy differences within the spread. The release's own pre-registered run (E45, [PROTOCOL_04.md](PROTOCOL_04.md)) used a new private set of 16 workbooks and
 127 questions, 4 models and 2 repeats. `ask` cost 0.23 to 0.42 times the strongest XLSX agent we built per correct answer at
 list price (0.27 to 0.46 billed), and was no more than 0.4 points less accurate on any model. One pre-registered gate was
-missed: GPT-6 Luna scored 97.6%, under the 98% bar. Limits: we wrote the set, it has no explanation or judgment questions,
-one session, two repeats, and the baseline agent is our own. Details in `experiments/E45-04-heldout.md`.
+missed: GPT-6 Luna scored 97.6%, under the 98% bar. Limits: we wrote the set, some of its ground truth comes from the same code `ask` runs, it has no explanation or judgment questions,
+one session, two repeats, and the baseline agent is our own. 170 unscored calls were started on the set before the digest was posted and set aside (see the E45 deviation note). Details in `experiments/E45-04-heldout.md`.
