@@ -4,6 +4,7 @@
     docs = CellproseLoader("book.xlsx").load()                 # one Document for the workbook
     docs = CellproseLoader("book.xlsx", mode="sheet").load()   # one per sheet, for splitting and retrieval
     chunks = CellproseSplitter(chunk_size=4000).split_documents(docs)   # by region, formulas kept with their tables
+    tools = workbook_tools("book.xlsx", model=chat_model)               # ask_workbook and exact query/calc/audit tools (cellprose 0.4)
 """
 from __future__ import annotations
 
@@ -16,8 +17,9 @@ from langchain_core.documents import Document
 
 from ._structure import parse
 from .splitter import CellproseSplitter
+from .tools import workbook_tools
 
-__all__ = ["CellproseLoader", "CellproseSplitter", "split_sheets"]
+__all__ = ["CellproseLoader", "CellproseSplitter", "split_sheets", "workbook_tools"]
 
 
 class CellproseLoader(BaseLoader):
