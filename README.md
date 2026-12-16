@@ -19,7 +19,7 @@ question.
 - **It keeps what CSV and MarkItDown drop.** Formulas, cell addresses, merged cells, number formats and named ranges.
 - **Models answer more questions right.** 93.8–99.3% on 30 real-world workbooks, against 65.9–84.1% for CSV, in a
   pre-registered run ([results and limits](https://github.com/cellprose/cellprose#what-the-benchmark-showed)).
-- **It costs less per correct answer** than MarkItDown, 0.32–0.60 times as much in the same run.
+- **It costs less per correct answer** than MarkItDown: 40–68% less (0.32–0.60 times as much) in the same run.
 - **Workbooks render.** Every file is valid GitHub-Flavored Markdown, so on GitHub, in an editor or in any Markdown
   viewer a workbook shows up as real tables, with no Excel.
 - **Workbooks get real code review.** The files diff line by line, so a changed formula shows up in a pull request.
@@ -28,7 +28,7 @@ question.
 - **It can answer for the model.** New in 0.4: `cellprose ask` and the `ask_workbook` MCP tool have one model call
   write a plan, and an exact engine runs it on the whole workbook, so counting, filtering, arithmetic and formula
   tracing are not done in the model's head. `audit` and `query_table` need no model at all. See
-  [docs/ENGINE.md](https://github.com/cellprose/cellprose/blob/main/docs/ENGINE.md); on our own pre-registered private set it cost 0.23 to 0.42 times the strongest XLSX agent we built per correct
+  [docs/ENGINE.md](https://github.com/cellprose/cellprose/blob/main/docs/ENGINE.md); on our own pre-registered private set it cost 58–77% less (0.23 to 0.42 times) than the strongest XLSX agent we built per correct
   answer, with one accuracy gate missed (limits in [docs/ENGINE.md](https://github.com/cellprose/cellprose/blob/main/docs/ENGINE.md)).
 - **It plugs into agents.** An MCP server, adapters for MarkItDown, LangChain and LlamaIndex, and a dependency-free
   npm writer.
