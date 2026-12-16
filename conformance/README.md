@@ -1,5 +1,7 @@
 # Cellprose v0.3 conformance kit
 
+> **Version.** The kit's "v0.3" is the *file format* version (`cellprose: 0.3`), not the package version. Cellprose 0.4.0 added the engine (`ask`, `query`, `calc`, `audit`; see [`docs/ENGINE.md`](../docs/ENGINE.md)) and did not change the format, so the kit needs no new cases for it. The engine is not part of the format and is not covered here. A format change (a new `cellprose:` version) would add cases together with the spec change.
+
 A suite for proving that an independent **writer** (workbook → `.sheet.md`) or **reader** (`.sheet.md` → cells) follows [`docs/SPEC.md`](../docs/SPEC.md) byte for byte. It is language-neutral: the kit is JSON and text files, and the checker runs your implementation as a program.
 
 26 cases cover escaping, fill ranges and overrides, formula-result rounding, region detection, merges, names, sheet states, loose-cell formats, array-formula fallback, and reader-side rejection. Cases 01–06 are the spec's own examples (identical to `tests/golden/spec/`); the rest are new.
