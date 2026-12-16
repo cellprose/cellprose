@@ -37,7 +37,7 @@ The accuracy differences are a few questions, so the claim is "cheaper at equal 
 ## Limits
 
 - 170 calls (Claude Haiku 5.5, all four arms, $0.71 at list price) were started on this set by mistake before the digest was posted. They were stopped, never scored or read for accuracy, and set aside; the whole run was started again after the digest was public. A note saying so was drafted into the protocol and taken out before the digest was posted, so it is disclosed here instead.
-- Some ground truth comes from the same code `ask` runs: structure questions (which inputs feed a cell, which cells are overrides) from Cellprose's formula graph, and what-if answers from the same LibreOffice recalculation the engine uses. `xlsx_pro` had to reach the same answers its own way.
+- Some ground truth comes from the same code `ask` runs: structure questions (which inputs feed a cell, which formulas break their row's pattern) from Cellprose's own workbook model, and what-if answers from the same LibreOffice recalculation the engine uses. `xlsx_pro` had to reach the same answers its own way.
 - We wrote the set. No outside party wrote questions, and explanation, judgment, charts and pivots are not in it.
 - 23 of the 105 distinct question texts also appear in an earlier research set that used the same generated layouts.
 - One session and two repeats per model.
