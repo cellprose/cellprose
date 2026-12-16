@@ -28,6 +28,13 @@ const GITHUB = 'https://github.com/cellprose/cellprose';
 const SITE_URL = (process.env.SITE_URL || 'https://cellprose.com').replace(/\/$/, '');
 const DESCRIPTION = 'An open plain-text format for spreadsheet workbooks. Models answer questions about it more accurately and for less cost per correct answer than from CSV or MarkItDown, and it renders as tables on GitHub.';
 
+const SAME_AS = [
+  GITHUB,
+  'https://pypi.org/project/cellprose/',
+  'https://www.npmjs.com/package/cellprose',
+  'https://registry.modelcontextprotocol.io/?q=io.github.cellprose%2Fcellprose',
+];
+
 const PAGE_DESC: Record<string, string> = {
   'index.md': DESCRIPTION,
   'playground.md': 'Drop in an .xlsx and see it as Cellprose text, with a token count against CSV. Runs in your browser; nothing is uploaded.',
@@ -47,27 +54,48 @@ const PAGE_DESC: Record<string, string> = {
 
 export default defineConfig({
   title: 'Cellprose',
+  titleTemplate: ':title | Cellprose spreadsheet format',
   description: DESCRIPTION,
   sitemap: { hostname: SITE_URL },
   transformPageData(pageData) {
     const path = pageData.relativePath.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '');
     const url = `${SITE_URL}/${path}`;
     const isHome = pageData.relativePath === 'index.md';
-    const title = isHome ? 'Cellprose: spreadsheets models read right' : pageData.title ? `${pageData.title} | Cellprose` : 'Cellprose';
+    const title = isHome ? 'Cellprose: Excel and spreadsheet format for LLMs' : pageData.title ? `${pageData.title} | Cellprose spreadsheet format` : 'Cellprose';
     const desc = pageData.description || PAGE_DESC[pageData.relativePath] || DESCRIPTION;
     const ld = isHome
       ? {
           '@context': 'https://schema.org',
           '@graph': [
-            { '@type': 'WebSite', '@id': `${SITE_URL}/#website`, url: `${SITE_URL}/`, name: 'Cellprose', description: DESCRIPTION },
+            { '@type': 'WebSite', '@id': `${SITE_URL}/#website`, url: `${SITE_URL}/`, name: 'Cellprose', alternateName: 'Cellprose spreadsheet format', description: DESCRIPTION, publisher: { '@id': `${SITE_URL}/#org` } },
             {
-              '@type': 'SoftwareSourceCode',
+              '@type': 'Organization',
+              '@id': `${SITE_URL}/#org`,
               name: 'Cellprose',
-              description: DESCRIPTION,
-              codeRepository: GITHUB,
               url: `${SITE_URL}/`,
+              logo: `${SITE_URL}/apple-touch-icon.png`,
+              description: 'Cellprose is an open plain-text format for spreadsheet workbooks, built so language models can read Excel files.',
+              founder: { '@type': 'Person', name: 'Utkarsh Gaikwad', url: 'https://utkarshgaikwad.com/' },
+              sameAs: SAME_AS,
+            },
+            {
+              '@type': 'SoftwareApplication',
+              '@id': `${SITE_URL}/#software`,
+              name: 'Cellprose',
+              alternateName: ['Cellprose spreadsheet format', '.sheet.md'],
+              disambiguatingDescription: 'A plain-text spreadsheet and Excel format for LLMs. Not related to Cellpose, the cell-segmentation tool.',
+              description: DESCRIPTION,
+              applicationCategory: 'DeveloperApplication',
+              applicationSubCategory: 'Spreadsheet to Markdown converter',
+              operatingSystem: 'Any',
+              url: `${SITE_URL}/`,
+              downloadUrl: 'https://pypi.org/project/cellprose/',
+              codeRepository: GITHUB,
               license: 'https://www.apache.org/licenses/LICENSE-2.0',
+              offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+              publisher: { '@id': `${SITE_URL}/#org` },
               author: { '@type': 'Person', name: 'Utkarsh Gaikwad', url: 'https://utkarshgaikwad.com/' },
+              sameAs: SAME_AS,
             },
           ],
         }

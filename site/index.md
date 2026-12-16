@@ -1,7 +1,7 @@
 ---
 layout: page
 title: Cellprose
-titleTemplate: Spreadsheets models read right
+titleTemplate: Excel and spreadsheet format for LLMs
 ---
 
 <div class="sm-page wide">
