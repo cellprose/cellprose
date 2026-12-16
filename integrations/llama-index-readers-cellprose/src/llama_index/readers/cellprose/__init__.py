@@ -3,6 +3,7 @@
     from llama_index.readers.cellprose import CellproseReader
     docs = CellproseReader().load_data("book.xlsx")
     SimpleDirectoryReader("data", file_extractor={".xlsx": CellproseReader()}).load_data()
+    tools = workbook_tools("book.xlsx", llm=llm)      # agent tools: ask_workbook, query_table, calculate, audit_workbook
 """
 from __future__ import annotations
 
@@ -12,7 +13,9 @@ from typing import Any, Literal
 from llama_index.core.readers.base import BaseReader
 from llama_index.core.schema import Document
 
-__all__ = ["CellproseReader", "split_sheets"]
+from .tools import workbook_tools
+
+__all__ = ["CellproseReader", "split_sheets", "workbook_tools"]
 
 
 class CellproseReader(BaseReader):

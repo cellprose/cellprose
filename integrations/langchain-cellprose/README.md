@@ -45,3 +45,15 @@ reference but not the cells it points to.
 For question answering over a workbook, passing the whole workbook in one Document usually beats chunking: the
 benchmark answers came from reading every sheet at once. Use `mode="sheet"` when the workbook is too large for
 the context window.
+
+## Tools for agents (0.3, needs cellprose 0.4)
+
+```python
+from langchain_cellprose import workbook_tools
+tools = workbook_tools("model.xlsx", model=chat_model)   # ask_workbook, query_table, calculate, audit_workbook
+tools = workbook_tools("model.xlsx")                     # no model: the three exact tools only
+```
+
+`ask_workbook` has your chat model write a plan from a small Cellprose slice, and the engine runs the plan on the whole
+workbook. The other tools need no model. The benchmark of `ask` (cellprose repository, `experiments/E45`) used the Anthropic
+and OpenAI SDKs directly, so it backs the engine and its prompt, not this wrapper or LangChain's model classes.
