@@ -1,12 +1,13 @@
 # Integrations
 
-Cellprose ships three things agents can use today:
+Cellprose ships four things agents can use today:
 
 | Piece | What it gives an agent | Where |
 | --- | --- | --- |
-| `cellprose` CLI and Python library | Convert any .xlsx/.xlsm to Cellprose text | `src/cellprose/` |
-| MCP server (`cellprose-mcp`, or `cellprose mcp`) | Tools: `index_workbook`, `read_ranges`, `find_cells`, `trace_cell`, `whatif` (the kit the benchmark measured), plus `list_sheets`, `read_workbook`, `outline_workbook`, `write_cells` | `src/cellprose/mcp_server.py` |
+| `cellprose` CLI and Python library | Convert any .xlsx/.xlsm to Cellprose text; since 0.4, `ask` and `audit` | `src/cellprose/` |
+| MCP server (`cellprose-mcp`, or `cellprose mcp`) | Tools: `index_workbook`, `read_ranges`, `find_cells`, `trace_cell`, `whatif` (the kit the benchmark measured), plus `list_sheets`, `read_workbook`, `outline_workbook`, `write_cells`; since 0.4, the exact engine tools `query_table`, `calculate`, `audit_workbook` and `ask_workbook` | `src/cellprose/mcp_server.py` |
 | Agent skill | Teaches a model to read the format, and bundles a converter script | `skills/cellprose/` |
+| Framework adapters | MarkItDown plugin; LangChain loader, splitter and `workbook_tools()`; LlamaIndex reader and `workbook_tools()` | `integrations/` |
 
 ## Install
 
@@ -25,7 +26,12 @@ cellprose encode big.xlsx --max-rows 100         # compact profile for long tabl
 cellprose decode model.sheet.md                  # writes model.xlsx
 cellprose decode model.sheet.md --recalc auto    # also cache formula values with LibreOffice (may rewrite formats)
 cellprose check model.sheet.md                   # parse and validate, exit 1 on error
+cellprose audit model.xlsx                       # overrides, broken patterns, hard-coded numbers, errors; no model call
+cellprose ask model.xlsx "Total revenue in 2027?" --model anthropic:claude-haiku-5-5   # one model call plans, the engine computes
 ```
+
+`ask` needs the provider's SDK and API key (`anthropic:<model>` or `openai:<model>`). How it works, and the pre-registered
+results with their limits: [docs/ENGINE.md](docs/ENGINE.md).
 
 ## MCP server
 
@@ -61,6 +67,10 @@ claude mcp add cellprose -e CELLPROSE_ROOT="$HOME/work" -- cellprose-mcp
 | `read_workbook(path, sheet?, cell_range?, max_rows=200)` | yes | The workbook, one sheet or one range as Cellprose |
 | `write_cells(path, edits, output_path?, overwrite=false)` | no | Sets values or formulas, saves a copy (`<name>.edited.xlsx`) by default, recalculates, and lists every other cell whose value changed |
 | `whatif(path, cell, value? / factor?)` | yes | Tries a change without saving: recalculates with LibreOffice and lists every other cell whose value would change. Reports an error naming LibreOffice if it is missing |
+| `query_table(path, table, agg="count", column?, where?, group_by?, pick?)` | yes | Filters and aggregates a table's rows exactly (0.4), without reading them |
+| `calculate(path, expr)` | yes | Exact arithmetic over cells and ranges, e.g. `SUM(Sheet1!B2:B9)` (0.4) |
+| `audit_workbook(path, check?, sheet?)` | yes | Overrides, inconsistent formulas, hard-coded literals, errors and references to empty cells (0.4) |
+| `ask_workbook(path, questions, model?)` | yes | One model call writes a plan from a small slice; the engine runs it on the whole workbook (0.4). Needs `model` or `CELLPROSE_MODEL`, and that provider's SDK and API key in the server's environment |
 
 `index_workbook`, `read_ranges`, `find_cells`, `trace_cell` and `whatif` return what the benchmark's
 "Cellprose with its own tools" arm saw, except that the text says `read_ranges` where the arm's tool was `read_range`, and
@@ -69,7 +79,29 @@ claims apply to a model that sticks to this lean kit; `read_workbook`, `outline_
 what the arm had (Addendum A in `benchmarks/RESULTS.md`; `tests/test_mcp.py` checks it). In that arm
 the index was in the first message; with the server, the model calls `index_workbook` first, which adds one turn.
 
+The 0.4 engine tools were measured separately, in a pre-registered run on a private set: `ask` cost 0.23 to 0.42 times
+the strongest XLSX agent we built per correct answer, at accuracy within 0.4 points, and missed one accuracy gate
+([docs/ENGINE.md](docs/ENGINE.md), `experiments/E45-04-heldout.md`).
+
 Works with MCP Python SDK 1.x and 2.x.
+
+## Framework adapters
+
+```bash
+pip install markitdown-cellprose langchain-cellprose llama-index-readers-cellprose
+```
+
+```python
+from langchain_cellprose import CellproseLoader, workbook_tools
+docs = CellproseLoader("model.xlsx").load()
+tools = workbook_tools("model.xlsx", model=chat_model)      # ask_workbook, query_table, calculate, audit_workbook
+
+from llama_index.readers.cellprose import CellproseReader, workbook_tools
+docs = CellproseReader().load_data("model.xlsx")
+tools = workbook_tools("model.xlsx", llm=llm)               # the same four, as FunctionTools
+```
+
+Without a model, `workbook_tools()` gives only the three exact tools. See [integrations/README.md](integrations/README.md).
 
 ## Agent skill
 

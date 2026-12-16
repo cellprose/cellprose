@@ -19,7 +19,7 @@ question.
 - **It keeps what CSV and MarkItDown drop.** Formulas, cell addresses, merged cells, number formats and named ranges.
 - **Models answer more questions right.** 93.8–99.3% on 30 real-world workbooks, against 65.9–84.1% for CSV, in a
   pre-registered run ([results and limits](https://github.com/cellprose/cellprose#what-the-benchmark-showed)).
-- **It costs less per correct answer** than MarkItDown, 0.32–0.60 times as much in the same run.
+- **It costs less per correct answer** than MarkItDown: 40–68% less (0.32–0.60 times as much) in the same run.
 - **Workbooks render.** Every file is valid GitHub-Flavored Markdown, so on GitHub, in an editor or in any Markdown
   viewer a workbook shows up as real tables, with no Excel.
 - **Workbooks get real code review.** The files diff line by line, so a changed formula shows up in a pull request.
@@ -28,7 +28,7 @@ question.
 - **It can answer for the model.** New in 0.4: `cellprose ask` and the `ask_workbook` MCP tool have one model call
   write a plan, and an exact engine runs it on the whole workbook, so counting, filtering, arithmetic and formula
   tracing are not done in the model's head. `audit` and `query_table` need no model at all. See
-  [docs/ENGINE.md](https://github.com/cellprose/cellprose/blob/main/docs/ENGINE.md); on our own pre-registered private set it cost 0.23 to 0.42 times the strongest XLSX agent we built per correct
+  [docs/ENGINE.md](https://github.com/cellprose/cellprose/blob/main/docs/ENGINE.md); on our own pre-registered private set it cost 58–77% less (0.23 to 0.42 times) than the strongest XLSX agent we built per correct
   answer, with one accuracy gate missed (limits in [docs/ENGINE.md](https://github.com/cellprose/cellprose/blob/main/docs/ENGINE.md)).
 - **It plugs into agents.** An MCP server, adapters for MarkItDown, LangChain and LlamaIndex, and a dependency-free
   npm writer.
@@ -92,6 +92,8 @@ pip install "cellprose[mcp]"
 cellprose encode model.xlsx             # -> model.sheet.md
 cellprose decode model.sheet.md         # -> model.xlsx (values, formulas, formats, merges, names)
 cellprose stats model.xlsx              # chars and tokens vs CSV and Markdown (needs the [stats] extra)
+cellprose audit model.xlsx              # typed-in overrides, broken patterns, hard-coded numbers, errors (no model)
+cellprose ask model.xlsx "Total Q3 revenue?" --model anthropic:claude-haiku-5-5   # new in 0.4
 ```
 
 ```python
@@ -118,14 +120,17 @@ The choice between them is guidance; the benchmark did not test where the crosso
 | You use | Swap in |
 |---|---|
 | MarkItDown | `pip install markitdown-cellprose`, then `markitdown --use-plugins book.xlsx` |
-| LangChain | `from langchain_cellprose import CellproseLoader` and `CellproseLoader("book.xlsx").load()` |
-| LlamaIndex | `SimpleDirectoryReader("data", file_extractor={".xlsx": CellproseReader()})` |
+| LangChain | `from langchain_cellprose import CellproseLoader` and `CellproseLoader("book.xlsx").load()`; for agents, `workbook_tools("book.xlsx", model=chat_model)` |
+| LlamaIndex | `SimpleDirectoryReader("data", file_extractor={".xlsx": CellproseReader()})`; for agents, `workbook_tools("book.xlsx", llm=llm)` |
+
+The `workbook_tools()` helpers (langchain-cellprose 0.3, llama-index-readers-cellprose 0.2, both need cellprose 0.4) give an
+agent `ask_workbook`, `query_table`, `calculate` and `audit_workbook`.
 
 Formula cells with no cached value print as `?` unless LibreOffice is installed (`recalc="auto"`). A decoded
 `.xlsx` has no cached values until Excel or LibreOffice opens it.
 
-Status: pre-release, v0.3. Encode, decode, recalculate and encode again gives byte-identical text on the benchmark
-workbooks and an edge-case set ([E14](https://github.com/cellprose/cellprose/blob/main/experiments/E14-decoder-roundtrip.md)).
+Status: package 0.4.0, file format v0.3 (0.4 added the engine and did not change the format). Encode, decode,
+recalculate and encode again gives byte-identical text on the benchmark workbooks and an edge-case set ([E14](https://github.com/cellprose/cellprose/blob/main/experiments/E14-decoder-roundtrip.md)).
 
 > Cellprose was called Sheetmark until October 2026. Files with the old `sheetmark:` front-matter key still read.
 > The `sheetmark` name on PyPI belongs to an unrelated project; install `cellprose`.
@@ -134,8 +139,8 @@ workbooks and an edge-case set ([E14](https://github.com/cellprose/cellprose/blo
 
 | Folder | What's in it |
 | --- | --- |
-| `src/cellprose/` | The package: writer, reader, CLI, MCP server |
-| `integrations/` | MarkItDown plugin, LangChain loader, LlamaIndex reader |
+| `src/cellprose/` | The package: writer, reader, engine (`ask`, `audit`), CLI, MCP server |
+| `integrations/` | MarkItDown plugin, LangChain loader and tools, LlamaIndex reader and tools |
 | `skills/cellprose/` | Agent skill with a bundled converter |
 | `docs/` | Design doc, spec, benchmark protocol, [git guide](https://github.com/cellprose/cellprose/blob/main/docs/XLSX_IN_GIT.md) |
 | `benchmarks/` | Workbook sets, encoders, runners, scorer, all raw results |
