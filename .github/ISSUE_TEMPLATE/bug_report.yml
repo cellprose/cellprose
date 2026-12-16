@@ -1,0 +1,30 @@
+name: Bug report
+description: Something converts, reads or answers wrongly
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected and what you got.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: Commands or code. Attach a small .xlsx or the .sheet.md if you can (remove anything private first).
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `cellprose --version`, or the package and version you use (npm, an adapter, the MCP server).
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: OS, Python or Node version, and whether LibreOffice is installed.

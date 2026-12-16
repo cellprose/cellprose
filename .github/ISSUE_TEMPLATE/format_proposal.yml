@@ -1,0 +1,23 @@
+name: Format proposal
+description: Propose a change to the Cellprose format (docs/SPEC.md)
+labels: [spec]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What a workbook loses, or what a model gets wrong, with the current format. A small example helps.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The text you would like the writer to emit, before and after.
+    validations:
+      required: true
+  - type: textarea
+    id: cost
+    attributes:
+      label: Cost and compatibility
+      description: Effect on token count, on GitHub rendering, and on existing readers and writers.
