@@ -22,7 +22,7 @@ const pctLess = (xs) => `${Math.round(100 * (1 - Math.max(...xs)))}–${Math.rou
     </div>
     <div class="stat">
       <b data-f='=1-CostPerCorrect("ask")/CostPerCorrect("XLSX agent")'>{{ pctLess(ASK_RATIOS) }}%</b>
-      <span>less cost per correct answer with <a :href="withBase('/guide/ask')"><code>cellprose ask</code></a> (new in 0.4) than the strongest XLSX agent we built, at accuracy within 0.4 points</span>
+      <span>less cost per correct answer with <a :href="withBase('/guide/ask')"><code>cellprose ask</code></a> (new in 0.4) than the strongest XLSX agent we built, and no more than 0.4 points less accurate on any model</span>
     </div>
     <div class="stat">
       <b data-f='=1-CostPerCorrect("Cellprose")/CostPerCorrect("MarkItDown")'>{{ pctLess(mid.map((v) => v.ratio)) }}%</b>
@@ -31,7 +31,9 @@ const pctLess = (xs) => `${Math.round(100 * (1 - Math.max(...xs)))}–${Math.rou
   </div>
   <p class="small muted">
     Pre-registered run of {{ run.date }}: {{ rw.workbooks + sb.workbooks }} held-out workbooks, {{ run.repeats }} repeats, every token priced as uncached.
-    The <code>ask</code> figure is from a separate pre-registered run of 15 Dec 2026 on 16 private workbooks, four models, 2 repeats.
+    In that run, against agents that open the <code>.xlsx</code> themselves, the cost of Cellprose text was mostly no different.
+    The <code>ask</code> figure is from a separate pre-registered run of 15 Dec 2026 on 16 private workbooks, four models, 2 repeats:
+    we wrote the set, the XLSX agent is our own, and one accuracy gate was missed (GPT-6 Luna, 97.6% against 98%).
     <a :href="withBase('/benchmarks')">Full results and limitations</a>.
   </p>
 </template>
