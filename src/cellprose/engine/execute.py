@@ -99,6 +99,21 @@ _ALLOWED = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Constant, ast.Name, ast.
             ast.Mult, ast.Div, ast.Pow, ast.USub, ast.UAdd, ast.Mod)
 
 
+def _safe_pow(a, b):
+    """`a ** b` with a bound on the size of an integer result, so `9^9^9^9` cannot hang or exhaust memory."""
+    if isinstance(a, int) and isinstance(b, int) and b > 0 and abs(a) > 1 and b * abs(a).bit_length() > 4096:
+        raise OpError("the power is too large to compute")
+    return a ** b
+
+
+class _Pow(ast.NodeTransformer):
+    def visit_BinOp(self, node):
+        self.generic_visit(node)
+        if isinstance(node.op, ast.Pow):
+            return ast.copy_location(ast.Call(ast.Name("__pow", ast.Load()), [node.left, node.right], []), node)
+        return node
+
+
 def calc(m: WorkbookModel, expr: str):
     e = expr.strip().lstrip("=")
     env = {}
@@ -129,7 +144,8 @@ def calc(m: WorkbookModel, expr: str):
         if isinstance(node, ast.Name) and node.id not in env and node.id not in FUNCS:
             raise OpError(f"unknown name {node.id!r} (qualify cell references with the sheet name, e.g. Sheet1!B5)")
     try:
-        return eval(compile(tree, "<calc>", "eval"), {"__builtins__": {}, **FUNCS}, env)   # noqa: S307 (AST checked)
+        tree = ast.fix_missing_locations(_Pow().visit(tree))
+        return eval(compile(tree, "<calc>", "eval"), {"__builtins__": {}, "__pow": _safe_pow, **FUNCS}, env)   # noqa: S307 (AST checked)
     except ZeroDivisionError:
         raise OpError("division by zero")
     except (ValueError, TypeError, statistics.StatisticsError) as ex:

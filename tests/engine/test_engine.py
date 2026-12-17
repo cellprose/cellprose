@@ -59,6 +59,16 @@ def test_graph_and_engine(book):
     assert engine.typed_numbers(m, "'P L'!B2:F2") == ["P L!B2", "P L!E2"]
 
 
+def test_calc_refuses_huge_integer_powers(book):
+    m = load(book)
+    assert execute.calc(m, "2^10") == 1024
+    assert execute.calc(m, "2^-1") == 0.5
+    assert execute.calc(m, "2^3^2") == 512
+    for expr in ("9^9^9^9", "10^100000"):
+        with pytest.raises(execute.OpError):
+            execute.calc(m, expr)
+
+
 def test_lint_finds_planted_problems(book):
     m = load(book)
     found = {(f["kind"], f["cell"]) for f in lint.lint(m)}
