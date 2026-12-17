@@ -30,8 +30,8 @@ const pctLess = (xs) => `${Math.round(100 * (1 - Math.max(...xs)))}–${Math.rou
     </div>
   </div>
   <p class="small muted">
-    Pre-registered run of {{ run.date }}: {{ rw.workbooks + sb.workbooks }} held-out workbooks, {{ run.repeats }} repeats, every token priced as uncached.
-    In that run, against agents that open the <code>.xlsx</code> themselves, the cost of Cellprose text was mostly no different.
+    Pre-registered run of {{ run.date }}: {{ rw.workbooks }} real-world and {{ sb.workbooks }} SpreadsheetBench held-out workbooks (reported separately; the accuracy figure above is the real-world set), {{ run.repeats }} repeats, every token priced as uncached.
+    In that run, against CSV and against agents that open the <code>.xlsx</code> themselves, the cost of Cellprose text was mostly no different. The questions were written by us, and no one outside has reproduced the run.
     The <code>ask</code> figure is from a separate pre-registered run of 15 Dec 2026 on 16 private workbooks, four models, 2 repeats:
     we wrote the set, the XLSX agent is our own, and one accuracy gate was missed (GPT-6 Luna, 97.6% against 98%).
     <a :href="withBase('/benchmarks')">Full results and limitations</a>.

@@ -19,7 +19,7 @@ question.
 - **It keeps what CSV and MarkItDown drop.** Formulas, cell addresses, merged cells, number formats and named ranges.
 - **Models answer more questions right.** 93.8–99.3% on 30 real-world workbooks, against 65.9–84.1% for CSV, in a
   pre-registered run ([results and limits](https://github.com/cellprose/cellprose#what-the-benchmark-showed)).
-- **It costs less per correct answer** than MarkItDown: 40–68% less (0.32–0.60 times as much) in the same run.
+- **It costs less per correct answer** than MarkItDown: 40–68% less (0.32–0.60 times as much) in the same run. Against CSV, cost per correct answer was mostly no different.
 - **Workbooks render.** Every file is valid GitHub-Flavored Markdown, so on GitHub, in an editor or in any Markdown
   viewer a workbook shows up as real tables, with no Excel.
 - **Workbooks get real code review.** The files diff line by line, so a changed formula shows up in a pull request.

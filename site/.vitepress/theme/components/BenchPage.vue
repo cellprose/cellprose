@@ -29,7 +29,7 @@ const lean = Object.values(run.addendum.views).flatMap((v) => v.verdicts);
   <LiveBlock id="results" win="Benchmark Results.xls">
     <div class="sec-head"><div class="eyebrow">Benchmarks · run of {{ run.date }}</div>
       <h1 style="font-size:clamp(32px,5vw,48px)">More right answers, in one call.</h1>
-      <p class="lede">A pre-registered run on {{ rw.workbooks + sb.workbooks }} held-out workbooks and four models. The protocol, code and data were frozen and their digest posted before the first call.</p></div>
+      <p class="lede">A pre-registered run on {{ rw.workbooks }} real-world and {{ sb.workbooks }} SpreadsheetBench held-out workbooks (reported separately) and four models. The protocol, code and data were frozen and their digest posted before the first call.</p></div>
     <div class="stats">
       <div class="stat"><b>{{ cellproseAcc('realworld') }}%</b>
         <span>accuracy with Cellprose in one call on the {{ rw.workbooks }} real-world workbooks, against {{ baselineAcc('realworld', 'csv') }}% for CSV and {{ baselineAcc('realworld', 'markitdown') }}% for MarkItDown</span></div>
