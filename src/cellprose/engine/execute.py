@@ -79,6 +79,13 @@ def _flat(args):
     return out
 
 
+def _safe_pow(a, b):
+    """`a ** b` with a bound on the size of an integer result, so `9^9^9^9` cannot hang or exhaust memory."""
+    if isinstance(a, int) and isinstance(b, int) and b > 0 and abs(a) > 1 and b * abs(a).bit_length() > 4096:
+        raise OpError("the power is too large to compute")
+    return a ** b
+
+
 FUNCS = {
     "SUM": lambda *a: sum(_flat(a)),
     "AVERAGE": lambda *a: statistics.fmean(_flat(a)),
@@ -90,20 +97,13 @@ FUNCS = {
     "ABS": lambda x: abs(x),
     "ROUND": lambda x, n=0: round(x, int(n)),
     "SQRT": lambda x: math.sqrt(x),
-    "POWER": lambda x, y: x ** y,
+    "POWER": lambda x, y: _safe_pow(x, y),
     "LN": lambda x: math.log(x),
     "EXP": lambda x: math.exp(x),
     "PRODUCT": lambda *a: math.prod(_flat(a)),
 }
 _ALLOWED = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Constant, ast.Name, ast.Load, ast.Call, ast.Add, ast.Sub,
             ast.Mult, ast.Div, ast.Pow, ast.USub, ast.UAdd, ast.Mod)
-
-
-def _safe_pow(a, b):
-    """`a ** b` with a bound on the size of an integer result, so `9^9^9^9` cannot hang or exhaust memory."""
-    if isinstance(a, int) and isinstance(b, int) and b > 0 and abs(a) > 1 and b * abs(a).bit_length() > 4096:
-        raise OpError("the power is too large to compute")
-    return a ** b
 
 
 class _Pow(ast.NodeTransformer):
@@ -141,6 +141,8 @@ def calc(m: WorkbookModel, expr: str):
     for node in ast.walk(tree):
         if not isinstance(node, _ALLOWED):
             raise OpError(f"unsupported syntax in expression: {type(node).__name__}")
+        if isinstance(node, ast.Constant) and not isinstance(node.value, (int, float)):
+            raise OpError("only numbers are allowed in an expression")  # "a"*10**9 would exhaust memory
         if isinstance(node, ast.Name) and node.id not in env and node.id not in FUNCS:
             raise OpError(f"unknown name {node.id!r} (qualify cell references with the sheet name, e.g. Sheet1!B5)")
     try:
@@ -148,7 +150,7 @@ def calc(m: WorkbookModel, expr: str):
         return eval(compile(tree, "<calc>", "eval"), {"__builtins__": {}, "__pow": _safe_pow, **FUNCS}, env)   # noqa: S307 (AST checked)
     except ZeroDivisionError:
         raise OpError("division by zero")
-    except (ValueError, TypeError, statistics.StatisticsError) as ex:
+    except (ValueError, TypeError, OverflowError, statistics.StatisticsError) as ex:
         raise OpError(f"cannot evaluate: {ex}")
 
 
