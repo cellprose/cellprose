@@ -69,6 +69,14 @@ def test_calc_refuses_huge_integer_powers(book):
             execute.calc(m, expr)
 
 
+def test_calc_refuses_power_function_and_string_repeat(book):
+    m = load(book)
+    assert execute.calc(m, "POWER(2, 10)") == 1024
+    for expr in ("POWER(9, 99999999)", "POWER(10, 100000)", '"a" * 999999999', "10.0^1000"):
+        with pytest.raises(execute.OpError):
+            execute.calc(m, expr)
+
+
 def test_lint_finds_planted_problems(book):
     m = load(book)
     found = {(f["kind"], f["cell"]) for f in lint.lint(m)}
