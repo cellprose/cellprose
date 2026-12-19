@@ -2,7 +2,7 @@
 
 Models read spreadsheets badly when they only see values. CSV hides which numbers are formulas. The raw `.xlsx` buries them in XML spread over a dozen files. Record formats like TOON drop row and column positions, so a model can no longer say *which* cell it means.
 
-Cellprose keeps the grid with its addresses, and puts the logic in a short block of fill ranges after it. A model reads what the sheet does instead of reverse-engineering it from numbers, and in the benchmark that showed up as accuracy: on 30 real-world workbooks, one call with Cellprose answered 93.8–99.3% of questions correctly, against 65.9–84.1% with CSV, mostly on questions that need a formula. See [the benchmarks](/benchmarks) for the verdicts, intervals and limitations.
+Cellprose keeps the grid with its addresses, and puts the logic in a short block of fill ranges after it. A model reads what the sheet does instead of reverse-engineering it from numbers, and in the benchmark that showed up as accuracy: on 30 real-world workbooks, one call with Cellprose scored 93.8–99.3% (a mean over questions, with partial credit for list answers; not the share answered exactly), against 65.9–84.1% with CSV, mostly on questions that need a formula. See [the benchmarks](/benchmarks) for the verdicts, intervals and limitations.
 
 Every Cellprose file is valid GitHub-Flavored Markdown, so a workbook renders as tables on GitHub and a change to one cell is a one-line diff.
 
@@ -35,7 +35,7 @@ Neither is the default. Choose by the size of the workbook and the question.
 | **Calls** | One. | Several turns. |
 | **Use it when** | The workbook fits comfortably in the model's context and you want a one-shot answer, as in a pipeline. | The workbook is large or has many sheets; the question touches a few ranges; you need to trace a formula, try a what-if or edit; or you want to avoid sending cells the question never needs. |
 | **Avoid it when** | The text would crowd out the rest of the prompt, or most of it is irrelevant to the question. | A tiny workbook, where one call is simpler than several turns. |
-| **Measured, 11 Nov 2026 run** | 93.8–99.3% correct on 30 real-world workbooks, against 65.9–84.1% for CSV and 70.0–85.7% for MarkItDown. Cost per correct answer 0.32–0.60 times MarkItDown's. | Cost per correct answer 0.29–0.79 times that of agents with a shell (Addendum A, 14 of 24 comparisons, three overlapping views). That addendum was decided after the main results were seen. |
+| **Measured, 11 Nov 2026 run** | Mean score 93.8–99.3% (partial credit on lists) on 30 real-world workbooks, against 65.9–84.1% for CSV and 70.0–85.7% for MarkItDown. Cost per correct answer 0.32–0.60 times MarkItDown's. | Cost per correct answer 0.29–0.79 times that of agents with a shell (Addendum A, 14 of 24 comparisons, three overlapping views). That addendum was decided after the main results were seen. |
 
 </div>
 

@@ -79,14 +79,14 @@ Note: the first field of each table row is its row number, not a cell; column A 
 ```yaml
 ---
 cellprose: 0.3
-profile: compact          # only when rows were elided (§9)
+profile: compact          # only when rows were elided (§9); `subset` when only some sheets or a cell range were written
 source: model.xlsx        # informational; written by the CLI, omitted in the fixtures
 note: '...'               # informational, single-quoted
 ---
 ```
 
 - `cellprose` — spec version. Required, and always the first key. A writer writes `0.3`. A reader MUST reject a version it does not support; a v0.3 reader supports `0.3` and `0.2`. The format was called Sheetmark before v0.3, and files written then carry the key `sheetmark:` instead of `cellprose:`. A reader MUST accept either key with the same meaning; a writer writes `cellprose`. The two differ only in the grid (§5.2) and in the array-formula block (§8): v0.2 rows have an outer pipe on both sides, and v0.2 has no `arrays` block.
-- `profile` — absent means the file is complete (`full`). `compact` means rows were left out (§9); a reader MUST NOT turn a compact file back into a workbook.
+- `profile` — absent means the file is complete (`full`). `compact` means rows were left out (§9); a reader MUST NOT turn a compact file back into a workbook. `subset` means the writer was asked for only some sheets or one cell range (so other sheets and cells exist but are not here); a reader MUST NOT turn a subset file into a workbook either, but MAY read it. A file that is both elided and a subset says `compact`. v0.3.x readers that do not know `subset` read such a file as complete, so check `profile` before trusting a text as the whole workbook.
 - `source`, `note` — informational. `note` explains `?` cells (§5.3), data-table formulas written as values (§12) and dropped features (§12). Readers ignore both.
 - A writer that emits a `note` uses these texts, in this order and joined by `; `, so the bytes stay canonical (§10):
   1. `? = formula with no cached value; open and save in Excel or LibreOffice to compute`
@@ -182,7 +182,7 @@ The grid is a GFM table without outer pipes and without padding. The header row 
 | Text | as is, after the escaping below | `Revenue` |
 
 - **Typed-in values are exact.** Numbers that are not formula results are written in full.
-- **Formula results are rounded to 6 significant figures** (`1515987.648` → `1515990`, `0.2466666667` → `0.246667`). Exponent notation is used only below `1e-4` or from `1e15`. The rounded value is for reading; a reader recomputes formulas, so nothing is lost on a round trip. An integer-valued result is written as an integer.
+- **Formula results are rounded to 6 significant figures** (`1515987.648` → `1515990`, `0.2466666667` → `0.246667`). An exact halfway case rounds to the even digit (`123456.5` → `123456`, `123457.5` → `123458`, and the same for negatives), as C's `%.6g` does. Exponent notation is used only below `1e-4` or from `1e15`. The rounded value is for reading; a reader recomputes formulas, so nothing is lost on a round trip. An integer-valued result is written as an integer.
 - **Date-times are ISO whatever the cell's number format.** A date-time at midnight is written as a date. A cell holding a date has its format listed in a `formats` block, so the display format survives.
 - **A formula that calculated to the empty string (`""`) is written as an empty cell**, not `?`. It has a cached value, so it adds no `note:` and needs no recalculation. The `formulas` block still lists the formula, which is what tells it from an empty cell.
 - **`?` means the workbook had no cached value for that formula.** This is normal for files written by code. Opening and saving the workbook in a spreadsheet app fills them in (`cellprose encode` can do it with LibreOffice).

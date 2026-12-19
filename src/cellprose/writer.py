@@ -348,7 +348,8 @@ def dumps_workbook(fwb, vwb, opts: Options | None = None) -> str:
             dropped[k] = dropped.get(k, 0) + n
     # a name with no target (LibreOffice leaves `_xlfn_*` placeholders like this) names nothing: it is left out
     names = sorted((n, d.attr_text) for n, d in fwb.defined_names.items() if d.attr_text)
-    local = sorted((ws.title, n, d.attr_text) for ws in fwb.worksheets for n, d in ws.defined_names.items() if d.attr_text)
+    local = sorted((ws.title, n, d.attr_text) for ws in fwb.worksheets for n, d in ws.defined_names.items()
+                   if d.attr_text and (not opts.sheets or ws.title in opts.sheets))      # a name scoped to a sheet that is not written has no sheet to live on
     if names or local:
         body += ["# Names", "", "```names", *[f"{n} = {t}" for n, t in names],
                  *[f"{s}!{n} = {t}" for s, n, t in local], "```", ""]
@@ -358,6 +359,8 @@ def dumps_workbook(fwb, vwb, opts: Options | None = None) -> str:
     head = ["---", f"cellprose: {VERSION}"]
     if opts.elided:
         head.append("profile: compact")
+    elif opts.sheets or opts.cell_range:
+        head.append("profile: subset")
     if opts.source:
         head.append(f"source: {opts.source}")
     notes = []
