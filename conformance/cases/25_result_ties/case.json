@@ -1,0 +1,12 @@
+{
+ "title": "Formula results: an exact halfway case rounds to the even digit, positive and negative",
+ "spec": "\u00a75.3",
+ "write": {
+  "input": "workbook.json",
+  "expected": "expected.sheet.md"
+ },
+ "read": {
+  "input": "expected.sheet.md",
+  "expected": "decoded.json"
+ }
+}
