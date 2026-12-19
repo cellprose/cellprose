@@ -50,8 +50,8 @@ Install from PyPI (from a checkout, use `pip install -e ".[dev]"` instead):
 ```bash
 pip install cellprose
 cellprose encode model.xlsx          # writes model.sheet.md
-cellprose decode model.sheet.md      # back to .xlsx: values, formulas, formats, merges, names
 cellprose check model.sheet.md       # validate without writing anything
+cellprose decode model.sheet.md -o rebuilt.xlsx   # a rebuild: values, formulas, formats, merges, names
 cellprose stats model.xlsx           # size as Cellprose vs CSV and Markdown
 ```
 

@@ -91,7 +91,8 @@ Formulas are written once per fill range, not once per cell, and every value kee
 ```bash
 pip install "cellprose[mcp]"
 cellprose encode model.xlsx             # -> model.sheet.md
-cellprose decode model.sheet.md         # -> model.xlsx (values, formulas, formats, merges, names)
+cellprose check model.sheet.md          # validate the text; writes nothing
+cellprose decode model.sheet.md -o rebuilt.xlsx   # a rebuild (values, formulas, formats, merges, names), never your original
 cellprose stats model.xlsx              # chars and tokens vs CSV and Markdown (needs the [stats] extra)
 cellprose audit model.xlsx              # typed-in overrides, broken patterns, hard-coded numbers, errors (no model)
 cellprose ask model.xlsx "Total Q3 revenue?" --model anthropic:claude-haiku-5-5   # new in 0.4
@@ -126,6 +127,8 @@ The choice between them is guidance; the benchmark did not test where the crosso
 
 The `workbook_tools()` helpers (langchain-cellprose 0.3, llama-index-readers-cellprose 0.2, both need cellprose 0.4) give an
 agent `ask_workbook`, `query_table`, `calculate` and `audit_workbook`.
+
+`decode` writes a reconstruction of what the format carries, not your original: hidden rows, charts, pivots and styles are not carried. It refuses to write over an existing file (and never over an input); use a new `-o` name, or `--overwrite` to replace a file that is not an input. `encode` regenerates `model.sheet.md` each time and never writes over a workbook.
 
 Formula cells with no cached value print as `?` unless LibreOffice is installed (`recalc="auto"`). A decoded
 `.xlsx` has no cached values until Excel or LibreOffice opens it.
