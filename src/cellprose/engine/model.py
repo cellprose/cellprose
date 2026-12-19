@@ -88,11 +88,24 @@ class WorkbookModel:
     _dependents: dict[str, set[str]] | None = None
     _big_refs: list = field(default_factory=list)
     local_names: dict = field(default_factory=dict)       # sheet -> {name (lower): target}; wins over `names` on that sheet
+    # Typed calculation state (audit F02/F03). `values` alone cannot tell "never calculated" from "calculated to empty":
+    known_empty: set = field(default_factory=set)         # formula cells whose cached result is the empty string
+    errors: dict = field(default_factory=dict)            # cell -> Excel error text ("#DIV/0!") cached or typed there
+    array_owners: set = field(default_factory=set)       # array / data-table formula anchors (not in `formulas`)
     _r1c1: dict[str, str] | None = None
 
     # ------------------------------------------------------------------ basic queries
     def is_formula(self, a: str) -> bool:
         return a in self.formulas
+
+    def unknown(self, a: str) -> str | None:
+        """Why the value of `a` cannot be used in a calculation, or None when it is usable (a number, text, a cached
+        empty string, or a true blank). "uncached": a formula that was never calculated; "error": a cached Excel error."""
+        if a in self.errors:
+            return f"holds the Excel error {self.errors[a]}"
+        if (a in self.formulas or a in self.array_owners) and self.values.get(a) is None and a not in self.known_empty:
+            return "is a formula with no cached value"
+        return None
 
     def is_typed_number(self, a: str) -> bool:
         return a not in self.formulas and is_num(self.values.get(a))
@@ -334,6 +347,8 @@ def load(path: str | Path) -> WorkbookModel:
     for ws in fwb.worksheets:                                 # a sheet-scoped name is visible only on its own sheet, and wins there
         local_names[ws.title] = {n.lower(): d.attr_text for n, d in ws.defined_names.items() if d.attr_text}
     values, formulas, fmts, dims, state = {}, {}, {}, {}, {}
+    errors, owners = {}, set()
+    known_empty = {f"{sh}!{co}" for sh, co in getattr(vwb, "_cellprose_empty", ())}
     for fws in fwb.worksheets:
         vws = vwb[fws.title]
         dims[fws.title] = (fws.max_row, fws.max_column)
@@ -348,8 +363,13 @@ def load(path: str | Path) -> WorkbookModel:
                     values[a] = vws[c.coordinate].value
                 elif hasattr(c.value, "text"):            # array or data-table formula object: keep its cached value
                     values[a] = vws[c.coordinate].value
+                    owners.add(a)
                 else:
                     values[a] = c.value
+                if a in known_empty and values[a] is None:
+                    values[a] = ""                        # a calculated empty string, distinct from "never calculated"
+                if vws[c.coordinate].data_type == "e":
+                    errors[a] = values[a]
                 if c.number_format and c.number_format != "General":
                     fmts[a] = c.number_format
     refs = {}
@@ -357,7 +377,8 @@ def load(path: str | Path) -> WorkbookModel:
         host = a.rsplit("!", 1)[0]
         refs[a] = _formula_refs(f, host, names, dims, sheets, local_names.get(host))
     m = WorkbookModel(path=path, sheets=sheets, values=values, formulas=formulas, refs=refs, dims=dims, names=names,
-                      number_formats=fmts, sheet_state=state, local_names=local_names)
+                      number_formats=fmts, sheet_state=state, local_names=local_names, known_empty=known_empty & (set(formulas) | owners),
+                      errors=errors, array_owners=owners)
     m.sha256 = file_sha256(path)
     m.build_seconds = time.perf_counter() - t0
     return m

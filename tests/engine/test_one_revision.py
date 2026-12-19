@@ -26,11 +26,25 @@ def test_prepared_index_follows_content_even_when_mtime_is_preserved(tmp_path):
             assert str(price) in text and all(str(old) not in text for old in (11, 22, 33) if old != price)
 
 
-def test_a_file_replaced_between_hashing_and_reading_is_refused(tmp_path, monkeypatch):
+def test_a_file_replaced_during_the_build_never_mixes_revisions(tmp_path, monkeypatch):
+    """Audit F04: replacing the workbook while the index is read used to give a model of 11 and text of 22 under the
+    digest of 11, and restoring the bytes later served that mixed entry."""
+    from cellprose import tools
     from cellprose.engine import store
-    p = tmp_path / "s.xlsx"
-    write(p, 1, 1_700_000_000)
-    monkeypatch.setattr(store, "_sha", lambda path: "0" * 64)      # the key was taken from bytes that are no longer there
-    with pytest.raises(RuntimeError, match="changed while"):
-        prepare(p, tmp_path / "cache")
-    assert not list((tmp_path / "cache").glob("*.pkl"))             # nothing cached under a mixed revision
+    p, other, cache = tmp_path / "s.xlsx", tmp_path / "other.xlsx", tmp_path / "cache"
+    write(p, 11, 1_700_000_000)
+    write(other, 22, 1_700_000_000)
+    original = p.read_bytes()
+    real_index = tools.index
+    def swapping(path):
+        other.replace(p)                      # the live file changes mid-build
+        return real_index(path)
+    monkeypatch.setattr(tools, "index", swapping)
+    obj, _ = prepare(p, cache)
+    monkeypatch.undo()
+    assert obj.model.values["Sheet!B1"] == 11
+    for text in (obj.index_text, obj.full_text):
+        assert "11" in text and "22" not in text
+    p.write_bytes(original)                   # restore the first revision: the cached entry must still be coherent
+    again, meta = prepare(p, cache)
+    assert meta["hit"] and again.model.values["Sheet!B1"] == 11 and "22" not in again.index_text + again.full_text

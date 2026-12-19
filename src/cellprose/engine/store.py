@@ -10,6 +10,7 @@ the recurring cost of answering questions (cold start = build, warm = load from 
 from __future__ import annotations
 
 import hashlib
+import os
 import pickle
 import time
 from dataclasses import dataclass
@@ -35,42 +36,76 @@ class Prepared:
     index_tokens: int
     full_tokens: int
     build_seconds: float
+    cache_version: int = 0
+
+
+CACHE_VERSION = 3
+"""Bumped whenever a field of Prepared or WorkbookModel changes. The version is part of the cache file name, so an entry
+written by older code is never loaded (and never half-works); it is simply built again."""
+
+
+def _sha_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
 
 def _sha(path: Path) -> str:
-    h = hashlib.sha256()
-    h.update(Path(path).read_bytes())
-    return h.hexdigest()
+    return _sha_bytes(Path(path).read_bytes())
 
 
-def build(path: Path) -> Prepared:
-    from .. import tools
+def build(path: Path, data: bytes | None = None) -> Prepared:
+    """Build every view (model, index, full text) from ONE snapshot of the file's bytes. The snapshot is written to a
+    private directory under the original file name and all readers are pointed at it, so a replacement of `path`
+    while this runs cannot put two revisions into one entry."""
+    import tempfile
     from ..tools import index
     t0 = time.perf_counter()
-    tools._pair.cache_clear()       # that cache is keyed by (path, mtime); a replacement that keeps mtime would be read stale
-    m = load(path)
-    m.dependents_index      # noqa: B018 - built now so a cached copy carries it
-    idx = index(path)
-    full = full_text(path)
-    return Prepared(m.sha256, m, idx, full, tokens(idx), tokens(full), time.perf_counter() - t0)
+    path = Path(path)
+    data = path.read_bytes() if data is None else data
+    with tempfile.TemporaryDirectory(prefix="cellprose-snap-") as d:
+        snap = Path(d) / path.name
+        snap.write_bytes(data)
+        m = load(snap)
+        m.path = path
+        m.dependents_index      # noqa: B018 - built now so a cached copy carries it
+        idx = index(snap)
+        full = full_text(snap)
+    if m.sha256 != _sha_bytes(data):
+        raise RuntimeError("internal error: snapshot hash differs from the bytes it was written from")
+    return Prepared(m.sha256, m, idx, full, tokens(idx), tokens(full), time.perf_counter() - t0, CACHE_VERSION)
+
+
+def _load_entry(f: Path, key: str) -> Prepared | None:
+    """The cached Prepared for `key`, or None when the entry is absent, unreadable, from another cache version, or
+    does not describe the revision its name says."""
+    if not f.exists():
+        return None
+    try:
+        with f.open("rb") as fh:
+            p = pickle.load(fh)
+    except Exception:       # noqa: BLE001 - a truncated or incompatible pickle is a miss, not a failure
+        return None
+    if not isinstance(p, Prepared) or getattr(p, "cache_version", None) != CACHE_VERSION or p.sha256 != key \
+            or getattr(p.model, "sha256", None) != key:
+        return None
+    return p
 
 
 def prepare(path, root: Path | None = None) -> tuple[Prepared, dict]:
     path = Path(path)
     root = Path(root) if root else default_root()
     t0 = time.perf_counter()
-    key = _sha(path)
-    f = Path(root) / f"{key}.pkl"
-    if f.exists():
-        with f.open("rb") as fh:
-            p = pickle.load(fh)
+    data = path.read_bytes()                      # the one read: the key and every view come from these bytes
+    key = _sha_bytes(data)
+    f = Path(root) / f"v{CACHE_VERSION}-{key}.pkl"
+    p = _load_entry(f, key)
+    if p is not None:
         p.model.path = path
         return p, {"hit": True, "seconds": time.perf_counter() - t0, "build_seconds": p.build_seconds}
-    p = build(path)
-    if p.sha256 != key:
-        raise RuntimeError(f"{path} changed while it was being read (content hash differs before and after); read it again")
+    p = build(path, data)
     f.parent.mkdir(parents=True, exist_ok=True)
-    with f.open("wb") as fh:
+    tmp = f.with_suffix(f".{os.getpid()}.tmp")
+    with tmp.open("wb") as fh:
         pickle.dump(p, fh, protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(tmp, f)
     return p, {"hit": False, "seconds": time.perf_counter() - t0, "build_seconds": p.build_seconds,
                "bytes": f.stat().st_size}

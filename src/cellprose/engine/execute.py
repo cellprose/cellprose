@@ -114,13 +114,17 @@ class _Pow(ast.NodeTransformer):
         return node
 
 
-def _require_cached(m: WorkbookModel, cells) -> None:
-    """A formula cell with no cached value is an unknown, not a blank: a total over it would be silently too small."""
-    missing = [c for c in cells if c in m.formulas and m.values.get(c) is None]
-    if missing:
-        more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
-        raise OpError(f"{', '.join(missing[:3])}{more} hold formulas with no cached value, so the result would be incomplete; "
-                      "recalculate the workbook (LibreOffice) or open and save it in Excel first")
+def _require_known(m: WorkbookModel, cells, what: str = "the result") -> None:
+    """A cell that is a never-calculated formula, an array owner without a cache, or a cached Excel error is an unknown,
+    not a blank or a zero: a total, count, filter or grouping over it would be silently wrong. Calculated empty strings,
+    numeric zero and true blanks are known and pass."""
+    bad = [(c, m.unknown(c)) for c in cells]
+    bad = [(c, why) for c, why in bad if why]
+    if bad:
+        more = f" and {len(bad) - 3} more" if len(bad) > 3 else ""
+        shown = ", ".join(f"{c} {why}" for c, why in bad[:3])
+        raise OpError(f"{shown}{more}, so {what} would be incomplete; recalculate the workbook (LibreOffice) or open "
+                      "and save it in Excel first, or fix the error")
 
 
 def calc(m: WorkbookModel, expr: str):
@@ -132,13 +136,14 @@ def calc(m: WorkbookModel, expr: str):
         k = f"__r{len(env)}"
         cells = _cells(m, ref)
         if len(cells) == 1 and ":" not in ref.split("!")[-1]:
+            _require_known(m, cells)
             v = m.values.get(cells[0])
             n = _num(v)
             if n is None:
                 raise OpError(f"{cells[0]} holds {v!r}, not a number")
             env[k] = n
         else:
-            _require_cached(m, cells)
+            _require_known(m, cells)
             env[k] = [n for n in (_num(m.values.get(c)) for c in cells) if n is not None]
         return k
     e = _ref_regex(m).sub(sub, e)
@@ -219,8 +224,20 @@ def query(m: WorkbookModel, table: str, where=None, agg="sum", column=None, grou
             return cands[0]
         raise OpError(f"no column {name!r}; columns are {list(heads)}")
     conds = [(col(w[0]), w[1], w[2]) for w in (where or [])]
-    rows = [r for r in range(hr + 1, r2 + 1)
-            if all(_match(m.values.get(addr(sh, r, c)), op, x) for c, op, x in conds)]
+    rows, unsure = [], []
+    for r in range(hr + 1, r2 + 1):
+        pending, excluded = [], False       # an unknown cell matters only if no other condition excludes the row
+        for c, op, x in conds:
+            a = addr(sh, r, c)
+            if m.unknown(a):
+                pending.append(a)
+            elif not _match(m.values.get(a), op, x):
+                excluded = True
+                break
+        if not excluded:
+            rows.append(r)
+            unsure += pending
+    _require_known(m, unsure, "the set of matching rows")
     agg = (agg or "sum").lower()
     cc = col(column) if column else None
 
@@ -232,6 +249,7 @@ def query(m: WorkbookModel, table: str, where=None, agg="sum", column=None, grou
         if agg in ("first", "value"):
             if not rs:
                 raise OpError("no row matches")
+            _require_known(m, [addr(sh, rs[0], cc)], "the value")
             return m.values.get(addr(sh, rs[0], cc))
         if agg == "address":
             if not rs:
@@ -239,7 +257,7 @@ def query(m: WorkbookModel, table: str, where=None, agg="sum", column=None, grou
             return addr(sh, rs[0], cc)
         if agg == "cells":
             return [addr(sh, r, cc) for r in rs]
-        _require_cached(m, [addr(sh, r, cc) for r in rs])
+        _require_known(m, [addr(sh, r, cc) for r in rs])
         vals = [n for n in (_num(m.values.get(addr(sh, r, cc))) for r in rs) if n is not None]
         if not vals:
             raise OpError("no numeric values in the matching rows")
@@ -248,6 +266,7 @@ def query(m: WorkbookModel, table: str, where=None, agg="sum", column=None, grou
     if group_by:
         gc = col(group_by)
         groups: dict = {}
+        _require_known(m, [addr(sh, r, gc) for r in rows], "the groups")
         for r in rows:
             groups.setdefault(m.values.get(addr(sh, r, gc)), []).append(r)
         res = {k: aggregate(v) for k, v in groups.items()}
@@ -306,6 +325,8 @@ def run(m: WorkbookModel, op: dict):
             a = m.norm(op["cell"])
             if a not in m.values:
                 raise OpError(f"{a} is empty")
+            if m.unknown(a):
+                raise OpError(f"{a} {m.unknown(a)}, so it has no value to report")
             v = m.values[a]
             return (v.isoformat()[:10] if hasattr(v, "isoformat") else v), None
         if kind == "calc":
