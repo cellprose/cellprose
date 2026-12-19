@@ -60,10 +60,16 @@ def _atomic(out: Path, write, *, overwrite: bool) -> None:
                 os.link(tmp, out)           # fails if `out` exists
             except FileExistsError:
                 raise FileExistsError(f"{out} already exists, so nothing was written there") from None
-            except OSError:                 # filesystem without hard links
-                if os.path.lexists(out):
+            except OSError:                 # filesystem without hard links: reserve the name exclusively, then replace our own placeholder
+                try:
+                    os.close(os.open(out, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666))
+                except FileExistsError:
                     raise FileExistsError(f"{out} already exists, so nothing was written there") from None
-                os.replace(tmp, out)
+                try:
+                    os.replace(tmp, out)
+                except BaseException:
+                    out.unlink(missing_ok=True)
+                    raise
     finally:
         tmp.unlink(missing_ok=True)
 

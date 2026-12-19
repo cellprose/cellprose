@@ -128,7 +128,7 @@ The choice between them is guidance; the benchmark did not test where the crosso
 The `workbook_tools()` helpers (langchain-cellprose 0.3, llama-index-readers-cellprose 0.2, both need cellprose 0.4) give an
 agent `ask_workbook`, `query_table`, `calculate` and `audit_workbook`.
 
-`decode` writes a reconstruction of what the format carries, not your original: hidden rows, charts, pivots and styles are not carried. It refuses to write over an existing file (and never over an input); use a new `-o` name, or `--overwrite` to replace a file that is not an input. `encode` regenerates `model.sheet.md` each time and never writes over a workbook.
+`decode` writes a reconstruction of what the format carries, not your original: hidden rows, charts, pivots and styles are not carried. It refuses to write over an existing file (and never over an input); use a new `-o` name, or `--overwrite` to replace a file that is not an input. `encode` regenerates `model.sheet.md` each time and never writes over the workbook it reads (an `-o` that names any of its inputs is refused, including through `..`, symlinks and hard links). It does not protect an unrelated existing file that you name with `-o`, so give it a `.sheet.md` name. The MCP `write_cells` tool saves a copy by default and changes the original only when called with `overwrite=true`; an `output_path` that names the original is refused.
 
 Formula cells with no cached value print as `?` unless LibreOffice is installed (`recalc="auto"`). A decoded
 `.xlsx` has no cached values until Excel or LibreOffice opens it.

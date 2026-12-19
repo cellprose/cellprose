@@ -65,7 +65,7 @@ claude mcp add cellprose -e CELLPROSE_ROOT="$HOME/work" -- cellprose-mcp
 | `list_sheets(path)` | yes | Each sheet's used range, blocks, formula count and approximate token size |
 | `outline_workbook(path)` | yes | Index plus every region with long ones cut to their first and last rows |
 | `read_workbook(path, sheet?, cell_range?, max_rows=200)` | yes | The workbook, one sheet or one range as Cellprose |
-| `write_cells(path, edits, output_path?, overwrite=false)` | no | Sets values or formulas, saves a copy (`<name>.edited.xlsx`) by default, recalculates, and lists every other cell whose value changed |
+| `write_cells(path, edits, output_path?, overwrite=false)` | no | Sets values or formulas, saves a copy (`<name>.edited.xlsx`) by default (the original changes only with `overwrite=true`, never through `output_path`), recalculates, and lists every other cell whose value changed |
 | `whatif(path, cell, value? / factor?)` | yes | Tries a change without saving: recalculates with LibreOffice and lists every other cell whose value would change. Reports an error naming LibreOffice if it is missing |
 | `query_table(path, table, agg="count", column?, where?, group_by?, pick?)` | yes | Filters and aggregates a table's rows exactly (0.4), without reading them |
 | `calculate(path, expr)` | yes | Exact arithmetic over cells and ranges, e.g. `SUM(Sheet1!B2:B9)` (0.4) |

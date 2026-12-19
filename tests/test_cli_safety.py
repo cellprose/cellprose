@@ -168,3 +168,31 @@ def test_write_cells_output_path_alias_of_original_needs_overwrite(book, tmp_pat
     with pytest.raises(Exception, match="overwrite"):
         mcp_server.write_cells(str(book), [{"cell": "Sheet!A2", "value": 9}], output_path=str(link))
     assert sha(book) == before
+
+
+def test_no_hard_link_fallback_still_refuses_existing_output(tmp_path, monkeypatch):
+    """On a filesystem without hard links the no-overwrite guarantee must hold (audit F01 portability note)."""
+    from cellprose import cli
+    out = tmp_path / "x.xlsx"
+    out.write_bytes(b"keep")
+    monkeypatch.setattr(cli.os, "link", lambda *a, **k: (_ for _ in ()).throw(OSError("no links")))
+    with pytest.raises(FileExistsError):
+        cli._atomic(out, lambda t: t.write_bytes(b"new"), overwrite=False)
+    assert out.read_bytes() == b"keep"
+    fresh = tmp_path / "y.xlsx"
+    cli._atomic(fresh, lambda t: t.write_bytes(b"new"), overwrite=False)
+    assert fresh.read_bytes() == b"new"
+    assert not list(tmp_path.glob(".cellprose-*"))
+
+
+def test_encode_to_explicit_other_workbook_path_replaces_it(tmp_path):
+    """Documented behaviour (audit F15): encode protects its inputs, not an unrelated file named with -o."""
+    import openpyxl
+    from cellprose.cli import main
+    src = tmp_path / "a.xlsx"
+    openpyxl.Workbook().save(src)
+    other = tmp_path / "other.xlsx"
+    other.write_bytes(b"unrelated")
+    assert main(["encode", str(src), "-o", str(other), "--recalc", "never"]) == 0
+    assert other.read_bytes() != b"unrelated"
+    assert main(["encode", str(src), "-o", str(src), "--recalc", "never"]) == 1     # an input is never overwritten
