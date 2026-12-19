@@ -102,3 +102,10 @@ test('pasted cells: TSV with quoting is typed and converted by the JS writer', a
   assert.match(text, /Apple/);
   assert.strictEqual(pastedWorkbook('\n\t\n', null), null);
 });
+
+test('esc is safe inside a quoted attribute, so a sheet name cannot add attributes to the viewer', async () => {
+  const { esc } = await import('../.vitepress/theme/lib/sheet.js');
+  const name = 'a" onmouseover="alert(1)" x=\'';
+  const out = esc(name);
+  assert.ok(!/["'<>]/.test(out), out);
+});

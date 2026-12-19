@@ -107,7 +107,8 @@ export function toCsv(wb) {
   }).join('\n\n') + '\n';
 }
 
-export const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// Safe in text and in a double- or single-quoted attribute value: sheet names come from the opened file and reach data-sh="...".
+export const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 // A small GitHub-flavoured renderer for Cellprose files: front matter, headings, fenced blocks and pipe tables.
 // With `linked`, grid rows and formulas lines carry data-sh / data-row / data-fi, the same hooks the source pane has,
@@ -115,7 +116,7 @@ export const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
 export function gfm(t, linked = false) {
   const L = t.split('\n');
   let h = '', i = 0, cur = null, fi = 0;
-  const q = (v) => esc(v).replace(/"/g, '&quot;');
+  const q = esc;
   if (L[0] === '---') {
     let j = 1; const kv = [];
     while (j < L.length && L[j] !== '---') { const k = L[j].indexOf(':'); kv.push([L[j].slice(0, k), L[j].slice(k + 1)]); j++; }
