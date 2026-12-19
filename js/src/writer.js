@@ -42,8 +42,19 @@ function shortest(x) {
 }
 
 // A number that is a formula's cached result: 6 significant figures (§5.3). Exponent form below 1e-4, as %.6g spells it.
+// Exact halfway cases round to the even digit, as C's %.6g and Python do; toPrecision rounds them away from zero.
+function toPrecision6(x) {
+  const [mant, exp] = Math.abs(x).toExponential(100).split('e');
+  const digits = mant.replace('.', '');
+  if (digits[6] === '5' && /^0*$/.test(digits.slice(7)) && Number(digits[5]) % 2 === 0) {
+    const v = Number(`${digits[0]}.${digits.slice(1, 6)}e${exp}`);          // keep the 6 digits, drop the tie
+    return x < 0 ? -v : v;
+  }
+  return Number(x.toPrecision(6));
+}
+
 function resultText(x) {
-  const r = Number(x.toPrecision(6));
+  const r = toPrecision6(x);
   if (Math.abs(r) >= 1e-4) return Number.isInteger(r) ? intText(r) : String(r);
   const [mant, exp] = x.toExponential(5).split('e');
   const m = mant.includes('.') ? mant.replace(/0+$/, '').replace(/\.$/, '') : mant;
