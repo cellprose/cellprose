@@ -185,6 +185,11 @@ class Workbook:
         return next(s for s in self.sheets if s.name == name)
 
     def to_openpyxl(self):
+        """The workbook as openpyxl objects. Refused for a subset file: it holds only some sheets or cells, and an
+        incomplete workbook must not come out of any public route (to_xlsx, the CLI and this method all end here)."""
+        if self.meta.get("profile") == "subset":
+            raise CompactProfileError("subset files hold only some sheets or cells of the workbook and cannot be converted "
+                                      "back to a workbook; encode the whole workbook, or keep the original .xlsx", 2)
         from openpyxl import Workbook as XlWorkbook
         from openpyxl.comments import Comment
         from openpyxl.worksheet.formula import ArrayFormula
@@ -236,9 +241,6 @@ class Workbook:
         """Write an .xlsx. recalc="never" keeps exactly what was written (formulas have no cached values, so
         Excel computes them on open); "auto"/"always" pass the file through headless LibreOffice so values are
         cached, which also lets LibreOffice rewrite styles and formats."""
-        if self.meta.get("profile") == "subset":
-            raise CompactProfileError("subset files hold only some sheets or cells of the workbook and cannot be converted "
-                                      "back to a workbook; encode the whole workbook, or keep the original .xlsx", 2)
         path = Path(path)
         with _exact_floats():
             self.to_openpyxl().save(path)
