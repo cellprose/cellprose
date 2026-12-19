@@ -124,6 +124,7 @@ def _main(argv: list[str] | None = None) -> int:
     k.add_argument("questions", nargs="+")
     k.add_argument("--model", default="anthropic:claude-haiku-5-5", help="anthropic:<model> or openai:<model> (needs that SDK and its API key)")
     k.add_argument("--json", action="store_true", help="machine-readable output, including the operations that ran")
+    k.add_argument("--strict", action="store_true", help="only answers computed from workbook cells are returned (refuses the model's own answers and literal-only results)")
     u = sub.add_parser("audit", help="list typed-in overrides, broken formula patterns, hard-coded literals and errors (no model call)")
     u.add_argument("file", type=Path)
     sub.add_parser("pre-commit", help="write and stage a .sheet.md beside each staged .xlsx (used by the git hook)")
@@ -151,13 +152,15 @@ def _main(argv: list[str] | None = None) -> int:
         import json
         from .engine import ask
         from .engine.providers import get_provider
-        res = ask(a.file, a.questions, get_provider(a.model))
+        res = ask(a.file, a.questions, get_provider(a.model), strict=a.strict)
         if a.json:
             print(json.dumps({"answers": res.answers, "model_calls": res.rounds, "input_tokens": res.input_tokens,
-                              "output_tokens": res.output_tokens, "operations": res.trace}, indent=2, default=str))
+                              "output_tokens": res.output_tokens, "sources": res.sources, "operations": res.trace}, indent=2, default=str))
         else:
             for q in res.questions:
-                print(f"{q['q']}\n  {res.answers.get(q['id'], '(no answer: the plan failed twice; try a stronger model or ask differently)')}")
+                note = {"model": "  [model's own answer, not computed from the workbook]",
+                        "literal": "  [computed from numbers in the plan; no workbook cell was read]"}.get(res.sources.get(q["id"]), "")
+                print(f"{q['q']}\n  {res.answers.get(q['id'], '(no answer: the plan failed twice; try a stronger model or ask differently)')}{note}")
             print(f"({res.rounds} model call(s), {res.input_tokens} input / {res.output_tokens} output tokens)", file=sys.stderr)
         return 0
     if a.cmd == "audit":

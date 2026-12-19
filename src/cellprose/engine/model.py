@@ -86,11 +86,26 @@ class WorkbookModel:
     build_seconds: float = 0.0
     sha256: str = ""
     _dependents: dict[str, set[str]] | None = None
+    _big_refs: list = field(default_factory=list)
+    local_names: dict = field(default_factory=dict)       # sheet -> {name (lower): target}; wins over `names` on that sheet
+    # Typed calculation state (audit F02/F03). `values` alone cannot tell "never calculated" from "calculated to empty":
+    known_empty: set = field(default_factory=set)         # formula cells whose cached result is the empty string
+    errors: dict = field(default_factory=dict)            # cell -> Excel error text ("#DIV/0!") cached or typed there
+    array_owners: set = field(default_factory=set)       # array / data-table formula anchors (not in `formulas`)
     _r1c1: dict[str, str] | None = None
 
     # ------------------------------------------------------------------ basic queries
     def is_formula(self, a: str) -> bool:
         return a in self.formulas
+
+    def unknown(self, a: str) -> str | None:
+        """Why the value of `a` cannot be used in a calculation, or None when it is usable (a number, text, a cached
+        empty string, or a true blank). "uncached": a formula that was never calculated; "error": a cached Excel error."""
+        if a in self.errors:
+            return f"holds the Excel error {self.errors[a]}"
+        if (a in self.formulas or a in self.array_owners) and self.values.get(a) is None and a not in self.known_empty:
+            return "is a formula with no cached value"
+        return None
 
     def is_typed_number(self, a: str) -> bool:
         return a not in self.formulas and is_num(self.values.get(a))
@@ -125,24 +140,48 @@ class WorkbookModel:
 
     # ------------------------------------------------------------------ graph
     def precedents(self, a: str) -> set[str]:
+        """Cells a formula reads. A range of up to MAX_EXPAND cells is expanded; a larger one yields its non-empty
+        cells only (found by scanning the sparse model), so the answer never silently drops at a size limit."""
         out = set()
         for ref in self.refs.get(a, ()):
             if ref.size <= MAX_EXPAND:
                 out.update(ref.cells())
+            else:
+                out.update(self._populated_in(ref))
         return out
+
+    def _populated_in(self, ref: Ref) -> list[str]:
+        pre = ref.sheet + "!"
+        found = []
+        for k in self.values:
+            if k.startswith(pre):
+                _, r, c = parse_addr(k)
+                if ref.contains(ref.sheet, r, c):
+                    found.append(k)
+        return found
 
     @property
     def dependents_index(self) -> dict[str, set[str]]:
         if self._dependents is None:
             idx: dict[str, set[str]] = defaultdict(set)
+            big: list[tuple[Ref, str]] = []
             for f, refs in self.refs.items():
                 for ref in refs:
                     if ref.size > MAX_EXPAND:
+                        big.append((ref, f))      # kept as rectangles: tested by membership, never expanded
                         continue
                     for p in ref.cells():
                         idx[p].add(f)
             self._dependents = dict(idx)
+            self._big_refs = big
         return self._dependents
+
+    def _direct_dependents(self, a: str) -> set[str]:
+        out = set(self.dependents_index.get(a, ()))
+        if self._big_refs:
+            sh, r, c = parse_addr(a)
+            out.update(f for ref, f in self._big_refs if ref.contains(sh, r, c))
+        return out
 
     def dependents(self, a: str, transitive: bool = False) -> set[str]:
         idx = self.dependents_index
@@ -150,7 +189,7 @@ class WorkbookModel:
         todo = [a]
         while todo:
             cur = todo.pop()
-            for d in idx.get(cur, ()):
+            for d in self._direct_dependents(cur):
                 if d not in seen:
                     seen.add(d)
                     if transitive:
@@ -267,7 +306,7 @@ def _parse_range(text: str, host_sheet: str, model_dims: dict, sheets: list[str]
                qualified=qualified)
 
 
-def _formula_refs(formula: str, host_sheet: str, names: dict, dims: dict, sheets: list[str]) -> list[Ref]:
+def _formula_refs(formula: str, host_sheet: str, names: dict, dims: dict, sheets: list[str], local: dict | None = None) -> list[Ref]:
     out = []
     try:
         items = Tokenizer("=" + formula).items
@@ -278,7 +317,7 @@ def _formula_refs(formula: str, host_sheet: str, names: dict, dims: dict, sheets
             continue
         v = t.value
         via = None
-        target = names.get(v.lower())
+        target = (local or {}).get(v.lower()) or names.get(v.lower())
         if target is not None:
             via, v = t.value, target.lstrip("=")
         for part in v.split(","):
@@ -304,11 +343,12 @@ def load(path: str | Path) -> WorkbookModel:
     fwb, vwb = load_pair(path)
     sheets = [ws.title for ws in fwb.worksheets]
     names = {n.lower(): d.attr_text for n, d in fwb.defined_names.items() if d.attr_text}
-    for ws in fwb.worksheets:                                 # sheet-scoped names shadow nothing at workbook level here
-        for n, d in ws.defined_names.items():
-            if d.attr_text and n.lower() not in names:
-                names[n.lower()] = d.attr_text
+    local_names = {}
+    for ws in fwb.worksheets:                                 # a sheet-scoped name is visible only on its own sheet, and wins there
+        local_names[ws.title] = {n.lower(): d.attr_text for n, d in ws.defined_names.items() if d.attr_text}
     values, formulas, fmts, dims, state = {}, {}, {}, {}, {}
+    errors, owners = {}, set()
+    known_empty = {f"{sh}!{co}" for sh, co in getattr(vwb, "_cellprose_empty", ())}
     for fws in fwb.worksheets:
         vws = vwb[fws.title]
         dims[fws.title] = (fws.max_row, fws.max_column)
@@ -323,16 +363,22 @@ def load(path: str | Path) -> WorkbookModel:
                     values[a] = vws[c.coordinate].value
                 elif hasattr(c.value, "text"):            # array or data-table formula object: keep its cached value
                     values[a] = vws[c.coordinate].value
+                    owners.add(a)
                 else:
                     values[a] = c.value
+                if a in known_empty and values[a] is None:
+                    values[a] = ""                        # a calculated empty string, distinct from "never calculated"
+                if vws[c.coordinate].data_type == "e":
+                    errors[a] = values[a]
                 if c.number_format and c.number_format != "General":
                     fmts[a] = c.number_format
     refs = {}
     for a, f in formulas.items():
         host = a.rsplit("!", 1)[0]
-        refs[a] = _formula_refs(f, host, names, dims, sheets)
+        refs[a] = _formula_refs(f, host, names, dims, sheets, local_names.get(host))
     m = WorkbookModel(path=path, sheets=sheets, values=values, formulas=formulas, refs=refs, dims=dims, names=names,
-                      number_formats=fmts, sheet_state=state)
+                      number_formats=fmts, sheet_state=state, local_names=local_names, known_empty=known_empty & (set(formulas) | owners),
+                      errors=errors, array_owners=owners)
     m.sha256 = file_sha256(path)
     m.build_seconds = time.perf_counter() - t0
     return m

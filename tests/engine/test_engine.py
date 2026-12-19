@@ -163,6 +163,26 @@ def test_ask_one_call_runs_the_plan_exactly(book):
     assert out[0] == 100.0
 
 
+def test_ask_says_which_answers_are_computed_and_which_the_model_wrote(book):
+    fake = _Fake('{"q1": {"op": "query", "table": "Orders", "where": [["Region", "=", "North"]], "agg": "sum", '
+                 '"column": "Amount"}, "q2": {"answer": 99}}')
+    out = _pkg.ask(book, ["North total?", "Anything"], fake)
+    assert out.sources == {"q1": "computed", "q2": "model"}
+
+
+def test_ask_strict_refuses_a_direct_answer_and_accepts_the_repair(book):
+    fake = _Fake('{"q1": {"answer": 99}}', '{"q1": {"op": "value", "cell": "Inputs!B1"}}')
+    out = _pkg.ask(book, ["Growth?"], fake, strict=True)
+    assert out.answers == {"q1": 0.1} and out.sources == {"q1": "computed"} and out.rounds == 2
+    assert "strict mode" in fake.prompts[1]
+
+
+def test_ask_strict_leaves_the_question_unanswered_when_the_model_keeps_guessing(book):
+    fake = _Fake('{"q1": {"answer": 99}}', '{"q1": {"answer": 98}}')
+    out = _pkg.ask(book, ["Growth?"], fake, strict=True)
+    assert out.answers == {} and out.sources == {}
+
+
 def test_ask_repairs_once_after_a_failed_operation(book):
     fake = _Fake('{"q1": {"op": "calc", "expr": "Nope!B1*2"}}', '{"q1": {"op": "calc", "expr": "Inputs!B1*2"}}')
     out = _pkg.ask(book, ["Twice the growth rate?"], fake)
@@ -191,3 +211,42 @@ def test_cli_audit_and_ask_need_a_model_only_for_ask(book, capsys, monkeypatch):
     monkeypatch.setattr("cellprose.engine.providers.get_provider", lambda spec: fake)
     assert main(["ask", str(book), "What is it?", "--model", "anthropic:x", "--json"]) == 0
     assert '"q1": 42' in capsys.readouterr().out
+
+
+# ---- audit F07: strict answers need workbook evidence --------------------------------------------------------
+@pytest.mark.parametrize("plan", [
+    '{"q1": {"op": "calc", "expr": "99"}}',                                  # literal only
+    '{"q1": {"op": "calc", "expr": "(2+3)*19.8"}}',
+    '{"q1": {"answer": 99}}',                                                # direct
+    '{"q1": {"op": "value", "cell": "Inputs!Z99"}}',                         # no such cell
+])
+def test_strict_abstains_without_workbook_evidence(book, plan):
+    out = _pkg.ask(book, ["Growth?"], _Fake(plan, plan), strict=True)
+    assert out.answers == {} and out.sources == {}
+
+
+def test_literal_calc_is_labelled_literal_not_computed_by_default(book):
+    out = _pkg.ask(book, ["Growth?"], _Fake('{"q1": {"op": "calc", "expr": "99"}}'))
+    assert out.answers == {"q1": 99} and out.sources == {"q1": "literal"}      # default behaviour kept, label made honest
+    assert out.trace[0]["evidence_cells"] == 0
+
+
+def test_mixed_sources_are_labelled_per_question(book):
+    plan = ('{"q1": {"op": "value", "cell": "Inputs!B1"}, "q2": {"op": "calc", "expr": "Inputs!B1*2"},'
+            ' "q3": {"op": "calc", "expr": "7"}, "q4": {"answer": 5}}')
+    out = _pkg.ask(book, ["a", "b", "c", "d"], _Fake(plan))
+    assert out.sources == {"q1": "computed", "q2": "computed", "q3": "literal", "q4": "model"}
+    strict = _pkg.ask(book, ["a", "b", "c", "d"], _Fake(plan, "{}"), strict=True)
+    assert strict.sources == {"q1": "computed", "q2": "computed"} and set(strict.answers) == {"q1", "q2"}
+    assert out.trace[0]["evidence"] == ["Inputs!B1"]
+
+
+def test_strict_refuses_an_uncached_cell_read(tmp_path):
+    import openpyxl
+    wb = openpyxl.Workbook()
+    wb.active["A1"], wb.active["A2"] = 5, "=A1*2"             # A2 has no cached value
+    p = tmp_path / "u.xlsx"
+    wb.save(p)
+    plan = '{"q1": {"op": "value", "cell": "Sheet!A2"}}'
+    out = _pkg.ask(p, ["a"], _Fake(plan, plan), strict=True, cache_root=tmp_path / "c")
+    assert out.answers == {} and "no cached value" in out.trace[0]["error"]

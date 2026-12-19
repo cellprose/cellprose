@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import shutil
 from collections import defaultdict
-from functools import lru_cache
 from pathlib import Path
 
 from openpyxl.formula.tokenizer import Tokenizer
@@ -32,14 +31,38 @@ MAX_HITS = 30
 MAX_EXPAND = 50_000       # cells a single range reference may expand to when tracing (whole-column refs are clipped)
 
 
-@lru_cache(maxsize=4)
-def _pair(path: str, mtime: float):
-    return load_pair(path)
+_PAIRS: dict = {}      # content digest -> (fwb, vwb); at most 4, oldest dropped
+
+
+def _digest(data: bytes) -> str:
+    import hashlib
+    return hashlib.sha256(data).hexdigest()
+
+
+def _pair(name: str, digest: str, data: bytes):
+    """The workbook pair for these exact bytes, from a private copy of them (so what is parsed is what was hashed).
+    The key is the content digest alone: equal bytes give equal workbooks, whatever the path or mtime."""
+    hit = _PAIRS.get(digest)
+    if hit is None:
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="cellprose-pair-") as d:
+            snap = Path(d) / name
+            snap.write_bytes(data)
+            fwb, vwb = load_pair(snap)
+        # Sheet sizes as loaded. openpyxl grows max_row/max_column when a cell is merely looked up, so reads must not
+        # decide how far an open-ended reference reaches (audit F05).
+        fwb._cellprose_dims = {ws.title: (ws.max_row, ws.max_column) for ws in fwb.worksheets}
+        fwb._cellprose_digest = digest
+        if len(_PAIRS) >= 4:
+            _PAIRS.pop(next(iter(_PAIRS)))
+        hit = _PAIRS[digest] = (fwb, vwb)
+    return hit
 
 
 def _load(path):
     p = Path(path)
-    return _pair(str(p), p.stat().st_mtime)
+    data = p.read_bytes()
+    return _pair(p.name, _digest(data), data)
 
 
 def _sheet(fwb, name: str):
@@ -197,9 +220,19 @@ def find(path, text: str, sheet: str | None = None, limit: int = MAX_HITS) -> st
 
 # ------------------------------------------------------------------ trace
 
+def _dims(fwb, sheet: str) -> tuple[int, int]:
+    d = getattr(fwb, "_cellprose_dims", None)
+    if d is not None and sheet in d:
+        return d[sheet]
+    ws = fwb[sheet]
+    return ws.max_row, ws.max_column
+
+
 def _refs(fwb, sheet: str, formula: str) -> list[tuple[str, int, int, int, int]]:
     """(sheet, c1, r1, c2, r2) for every range a formula reads; defined names resolved."""
     names = {n.lower(): d.attr_text for n, d in fwb.defined_names.items() if d.attr_text}
+    if sheet in fwb.sheetnames:                       # a sheet-scoped name wins on its own sheet and is invisible elsewhere
+        names.update({n.lower(): d.attr_text for n, d in fwb[sheet].defined_names.items() if d.attr_text})
     out = []
     for t in Tokenizer(formula).items:
         if t.type != "OPERAND" or t.subtype != "RANGE":
@@ -208,35 +241,68 @@ def _refs(fwb, sheet: str, formula: str) -> list[tuple[str, int, int, int, int]]
         for part in v.split(","):
             try:
                 sh, rng = split_ref(part, fwb, sheet)
-                ws = fwb[sh]
+                max_r, max_c = _dims(fwb, sh)
                 c1, r1, c2, r2 = range_boundaries(rng)
             except Exception:
                 continue
             c1, r1 = c1 or 1, r1 or 1
-            c2, r2 = min(c2 or ws.max_column, ws.max_column), min(r2 or ws.max_row, ws.max_row)
+            c2, r2 = min(c2 or max_c, max_c), min(r2 or max_r, max_r)
             out.append((sh, c1, r1, c2, r2))
     return out
+
+
+def _populated(fwb, sh, c1, r1, c2, r2):
+    """Coordinates inside the rectangle that hold a value or formula. Reads only: openpyxl keeps a cell object for every
+    coordinate that was ever looked up, and for style-only cells, so presence in `_cells` says nothing."""
+    return sorted((r, c) for (r, c), cell in fwb[sh]._cells.items()
+                  if r1 <= r <= r2 and c1 <= c <= c2 and cell.value is not None)
 
 
 def _cells(fwb, refs):
     for sh, c1, r1, c2, r2 in refs:
         n = (c2 - c1 + 1) * (r2 - r1 + 1)
-        if n > MAX_EXPAND:
+        if n > MAX_EXPAND:                 # too big to enumerate: the populated cells inside it, not a silent drop
+            for (r, c) in _populated(fwb, sh, c1, r1, c2, r2):
+                yield f"{quote_sheet(sh)}!{L(c)}{r}"
             continue
         for r in range(r1, r2 + 1):
             for c in range(c1, c2 + 1):
                 yield f"{quote_sheet(sh)}!{L(c)}{r}"
 
 
+class _DependentsIndex:
+    """cell -> formulas reading it. References past MAX_EXPAND are kept as rectangles and tested by membership, so a
+    blank cell inside a huge range has the same dependents however many other lookups came first."""
+
+    def __init__(self):
+        self.small = defaultdict(set)
+        self.big = []                       # (sheet, c1, r1, c2, r2, formula address)
+
+    def get(self, ref: str, default=()):
+        out = set(self.small.get(ref, ()))
+        if self.big:
+            from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
+            sh, coord = ref.rsplit("!", 1)
+            sh = sh.strip("'")
+            col, row = coordinate_from_string(coord)
+            c = column_index_from_string(col)
+            out.update(f for (s, c1, r1, c2, r2, f) in self.big if s == sh and r1 <= row <= r2 and c1 <= c <= c2)
+        return out or default
+
+
 def _dependents_index(fwb):
-    idx = defaultdict(set)
+    idx = _DependentsIndex()
     for ws in fwb.worksheets:
-        for row in ws.iter_rows():
-            for c in row:
-                if is_formula_cell(c):
-                    me = f"{quote_sheet(ws.title)}!{c.coordinate}"
-                    for p in _cells(fwb, _refs(fwb, ws.title, c.value)):
-                        idx[p].add(me)
+        for (r, c), cell in sorted(ws._cells.items()):      # existing cells only: iter_rows would create the whole grid
+            if is_formula_cell(cell):
+                me = f"{quote_sheet(ws.title)}!{cell.coordinate}"
+                for ref in _refs(fwb, ws.title, cell.value):
+                    sh, c1, r1, c2, r2 = ref
+                    if (c2 - c1 + 1) * (r2 - r1 + 1) > MAX_EXPAND:
+                        idx.big.append((sh, c1, r1, c2, r2, me))
+                    else:
+                        for p in _cells(fwb, [ref]):
+                            idx.small[p].add(me)
     return idx
 
 
@@ -250,9 +316,16 @@ def _order(fwb, ref):
 def _value(fwb, vwb, ref):
     sh, coord = ref.rsplit("!", 1)
     sh = sh.strip("'")
-    fc, vc = fwb[sh][coord], vwb[sh][coord]
+    from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
+    col, row = coordinate_from_string(coord)
+    key = (row, column_index_from_string(col))
+    fc = fwb[sh]._cells.get(key)                       # a lookup by ws[coord] would create the cell
+    vc = vwb[sh]._cells.get(key)
+    if fc is None:
+        return ": (empty)"
     if is_formula_cell(fc):
-        return f"= {fc.value[1:]}  # {'?' if vc.value is None else fmt_value(vc.value, computed=True)}"
+        v = vc.value if vc is not None else None
+        return f"= {fc.value[1:]}  # {'?' if v is None else fmt_value(v, computed=True)}"
     return ": " + ("(empty)" if fc.value is None else fmt_value(fc.value))
 
 
@@ -285,6 +358,13 @@ def compress(fwb, cells) -> list[str]:
     return out
 
 
+def _peek(fwb, sheet: str, coord: str):
+    """The cell object if the sheet has one, without creating it."""
+    from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
+    col, row = coordinate_from_string(coord)
+    return fwb[sheet]._cells.get((row, column_index_from_string(col)))
+
+
 def trace(path, ref: str, dependents: bool = False, transitive: bool = False, limit: int = 200,
           compact: bool = False) -> str:
     """Precedents: the cells the formula at `ref` reads directly (ranges expanded). Dependents: the formula cells
@@ -294,8 +374,8 @@ def trace(path, ref: str, dependents: bool = False, transitive: bool = False, li
     me = f"{quote_sheet(sheet)}!{coord}"
     head = f"{me}{_value(fwb, vwb, me)}"
     if not dependents:
-        fc = fwb[sheet][coord]
-        if not is_formula_cell(fc):
+        fc = _peek(fwb, sheet, coord)
+        if fc is None or not is_formula_cell(fc):
             return head + "\n(not a formula: no precedents)"
         cells = sorted(set(_cells(fwb, _refs(fwb, sheet, fc.value))), key=lambda x: _order(fwb, x))
         title = f"{len(cells)} direct precedents"
@@ -367,9 +447,10 @@ def _saved_recalc(path: Path, edit=None, timeout: int = 300) -> dict:
 _BASE_CACHE: dict = {}
 
 
-def _base_values(path: str, mtime: float, timeout: int = 300):
-    """Baseline values, cached per (path, mtime) only: the timeout does not change the result."""
-    key = (path, mtime)
+def _base_values(path: str, digest: str, timeout: int = 300):
+    """Baseline values, cached per (path, content digest) only: the timeout does not change the result. `path` is a
+    private snapshot of the bytes the digest names."""
+    key = digest
     if key not in _BASE_CACHE:
         if len(_BASE_CACHE) >= 4:
             _BASE_CACHE.pop(next(iter(_BASE_CACHE)))
@@ -381,19 +462,25 @@ def whatif(path, cell: str, value=None, factor: float | None = None, timeout: in
     """Set `cell` to `value` (or multiply it by `factor`), recalculate with LibreOffice, and list every other cell whose
     value changes, as ranges. The file itself is not changed. `timeout` (seconds) bounds each of the two LibreOffice runs."""
     import openpyxl
-    p = Path(path)
-    fwb, _ = _load(p)
-    sheet, coord = split_ref(cell, fwb)
-    wb = openpyxl.load_workbook(p)
-    old = wb[sheet][coord].value
-    if factor is not None:
-        if not isinstance(old, (int, float)) or isinstance(old, bool):
-            raise ValueError(f"{sheet}!{coord} holds {old!r}, not a number")
-        new = old * float(factor)
-    else:
-        new = value
-    after = _saved_recalc(p, (sheet, coord, new), timeout)
-    base = _base_values(str(p), p.stat().st_mtime, timeout)
+    import tempfile
+    src = Path(path)
+    data = src.read_bytes()                               # one read: the loaded workbook, the edit and the baseline all use it
+    digest = _digest(data)
+    fwb, _ = _pair(src.name, digest, data)
+    with tempfile.TemporaryDirectory(prefix="cellprose-whatif-snap-") as d:
+        p = Path(d) / src.name
+        p.write_bytes(data)
+        sheet, coord = split_ref(cell, fwb)
+        wb = openpyxl.load_workbook(p)
+        old = wb[sheet][coord].value
+        if factor is not None:
+            if not isinstance(old, (int, float)) or isinstance(old, bool):
+                raise ValueError(f"{sheet}!{coord} holds {old!r}, not a number")
+            new = old * float(factor)
+        else:
+            new = value
+        after = _saved_recalc(p, (sheet, coord, new), timeout)
+        base = _base_values(str(p), digest, timeout)
     me = f"{quote_sheet(sheet)}!{coord}"
     changed = sorted((k for k in set(base) | set(after) if k != me and not _same(base.get(k), after.get(k))),
                      key=lambda x: _order(fwb, x))
