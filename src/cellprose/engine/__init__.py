@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import execute, plan
 from .model import WorkbookModel, load  # noqa: F401
-from .store import prepare
+from .store import prepare, snapshot  # noqa: F401
 
 __all__ = ["ask", "run_operation", "load", "WorkbookModel", "Answers"]
 

@@ -109,3 +109,24 @@ def prepare(path, root: Path | None = None) -> tuple[Prepared, dict]:
     os.replace(tmp, f)
     return p, {"hit": False, "seconds": time.perf_counter() - t0, "build_seconds": p.build_seconds,
                "bytes": f.stat().st_size}
+
+
+def snapshot(path, root: Path | None = None):
+    """Context manager: (snapshot path, model) for ONE read of `path`. Every view a caller derives (slice text,
+    operations, what-if recalculation) must use the snapshot path, never the live one, so they describe one revision.
+    `model.sha256` is the digest of exactly the bytes in the snapshot."""
+    import contextlib
+    import tempfile
+
+    @contextlib.contextmanager
+    def _cm():
+        src = Path(path)
+        data = src.read_bytes()
+        with tempfile.TemporaryDirectory(prefix="cellprose-rev-") as d:
+            snap = Path(d) / src.name
+            snap.write_bytes(data)
+            prepared, _ = prepare(snap, root)
+            if prepared.model.sha256 != _sha_bytes(data):
+                raise RuntimeError("internal error: the prepared model does not describe the snapshot bytes")
+            yield snap, prepared.model
+    return _cm()

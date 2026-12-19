@@ -308,7 +308,7 @@ def whatif(m: WorkbookModel, set_: dict, read=None, changed=False):
         raise OpError("whatif needs set: {cell: value}")
     after = engine._recalc_with(m.path, edits)
     if changed:
-        key = (str(m.path), m.sha256)
+        key = m.sha256
         if key not in engine._BASE:
             engine._BASE[key] = engine._recalc_with(m.path, None)
         base = engine._BASE[key]

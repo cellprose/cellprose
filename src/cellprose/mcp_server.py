@@ -345,6 +345,7 @@ def audit_workbook(path: str, check: str | None = None, sheet: str | None = None
     return "\n".join(out)
 
 
+REVISION_LEN = 12          # hex characters of the content digest that workbook_slice prints and run_plan checks
 MAX_PLAN_OPS = 50
 
 
@@ -379,22 +380,22 @@ def _run_plan_description() -> str:
 @server.tool(description=_slice_description(), annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 @_user_errors
 def workbook_slice(path: str, questions: list[str], with_revision: bool = False) -> str:
-    from .engine import _model
+    from .engine import snapshot
     from .engine.context import focused
     qs = [str(q).strip() for q in questions or [] if str(q).strip()]
     if not qs:
         raise ValueError("Give at least one question, word for word")
     p = _resolve(path)
-    m = _model(p)
-    text = focused(p, m, qs, budget=6000).text
-    return f"revision: {m.sha256[:12]}\n" + text if with_revision else text
+    with snapshot(p) as (snap, m):          # the slice text and the token below come from the same bytes
+        text = focused(snap, m, qs, budget=6000).text
+        return f"revision: {m.sha256[:REVISION_LEN]}\n" + text if with_revision else text
 
 
 @server.tool(description=_run_plan_description(), annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 @_user_errors
 def run_plan(path: str, plan: dict[str, Any], revision: str | None = None) -> str:
     import json
-    from .engine import _model, execute
+    from .engine import execute, snapshot
     if isinstance(plan, str):
         try:
             plan = json.loads(plan)
@@ -404,18 +405,26 @@ def run_plan(path: str, plan: dict[str, Any], revision: str | None = None) -> st
         raise ValueError("`plan` must be an object of id -> operation")
     if len(plan) > MAX_PLAN_OPS:
         raise ValueError(f"At most {MAX_PLAN_OPS} operations per plan (got {len(plan)}); split it into several calls")
+    if revision is not None:
+        revision = str(revision).strip().lower()
+        if not re.fullmatch(rf"[0-9a-f]{{{REVISION_LEN}}}", revision):
+            raise ValueError(f"`revision` must be the {REVISION_LEN}-character token workbook_slice printed "
+                             f"(with_revision=true), copied exactly; got {revision!r}")
+        reserved = [k for k in plan if str(k).startswith("_")]
+        if reserved:
+            raise ValueError(f"Operation ids starting with '_' are reserved when a revision is given: {reserved}")
     p = _resolve(path)
-    m = _model(p)
-    if revision and not m.sha256.startswith(revision.strip()):
-        raise ValueError(f"The workbook changed since the slice was made (slice revision {revision.strip()}, "
-                         f"file now {m.sha256[:12]}). Ask for a new slice and write the plan again.")
-    out: dict[str, Any] = {"_revision": m.sha256[:12]} if revision else {}
-    for k, op in plan.items():
-        if not isinstance(op, dict) or "op" not in op:
-            out[str(k)] = {"error": 'each operation is an object with an "op", like {"op": "value", "cell": "Sheet1!B5"}'}
-            continue
-        res, err = execute.run(m, op)
-        out[str(k)] = {"error": err} if err else res
+    with snapshot(p) as (snap, m):          # every operation, what-if recalculation included, reads these bytes
+        if revision is not None and m.sha256[:REVISION_LEN] != revision:
+            raise ValueError(f"The workbook changed since the slice was made (slice revision {revision}, "
+                             f"file now {m.sha256[:REVISION_LEN]}). Ask for a new slice and write the plan again.")
+        out: dict[str, Any] = {"_revision": revision} if revision is not None else {}
+        for k, op in plan.items():
+            if not isinstance(op, dict) or "op" not in op:
+                out[str(k)] = {"error": 'each operation is an object with an "op", like {"op": "value", "cell": "Sheet1!B5"}'}
+                continue
+            res, err = execute.run(m, op)
+            out[str(k)] = {"error": err} if err else res
     return json.dumps(out, default=str)
 
 

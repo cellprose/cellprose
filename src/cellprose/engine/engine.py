@@ -133,7 +133,7 @@ def impact_exact(m: WorkbookModel, cell: str, factor: float | None = 1.1, value=
         if not is_num(old):
             raise ValueError(f"{a} holds {old!r}, not a number")
         value = old * factor
-    key = (str(m.path), m.sha256)
+    key = m.sha256
     if key not in _BASE:
         _BASE[key] = _recalc_with(m.path, None, timeout)
     base = _BASE[key]
