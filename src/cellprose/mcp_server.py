@@ -247,6 +247,8 @@ def write_cells(path: str, edits: list[dict[str, Any]], output_path: str | None 
         raise ValueError("Use either output_path or overwrite, not both")
     dst = src if overwrite else _resolve(output_path, must_exist=False) if output_path else \
         src.with_name(f"{src.stem}.edited{src.suffix}")
+    if dst != src and dst.exists() and os.path.samefile(dst, src):
+        raise ValueError("output_path is the original file; pass overwrite=true to replace the original on purpose")
     if dst.suffix.lower() != src.suffix.lower():
         raise ValueError(f"The output must stay a {src.suffix} file, like the original (macros and formats differ by container)")
     if not edits:
