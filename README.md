@@ -88,14 +88,27 @@ Formulas are written once per fill range, not once per cell, and every value kee
 
 ## Use it
 
+Everything below runs on your machine with no model and no key, except the last command.
+
 ```bash
-pip install "cellprose[mcp]"
+pip install cellprose                   # add "cellprose[mcp]" for the MCP server, "cellprose[stats]" for `stats`
 cellprose encode model.xlsx             # -> model.sheet.md
-cellprose decode model.sheet.md         # -> model.xlsx (values, formulas, formats, merges, names)
+cellprose check model.sheet.md          # validate the text; writes nothing
+cellprose decode model.sheet.md -o rebuilt.xlsx   # a rebuild (values, formulas, formats, merges, names), never your original
 cellprose stats model.xlsx              # chars and tokens vs CSV and Markdown (needs the [stats] extra)
 cellprose audit model.xlsx              # typed-in overrides, broken patterns, hard-coded numbers, errors (no model)
+```
+
+Model-assisted, sends content, may cost money: `ask` sends a slice of the workbook to the model provider you name. It needs that
+provider's SDK (`pip install anthropic` or `pip install openai`) and API key.
+
+```bash
 cellprose ask model.xlsx "Total Q3 revenue?" --model anthropic:claude-haiku-5-5   # new in 0.4
 ```
+
+`audit`, `ask` and the MCP tools keep a prepared copy of each workbook they read (formulas, values and a text rendering)
+in `~/.cache/cellprose/engine` (or `$CELLPROSE_CACHE`). Delete that folder to remove those copies; do it for workbooks
+that hold sensitive data.
 
 ```python
 import cellprose
@@ -126,6 +139,8 @@ The choice between them is guidance; the benchmark did not test where the crosso
 
 The `workbook_tools()` helpers (langchain-cellprose 0.3, llama-index-readers-cellprose 0.2, both need cellprose 0.4) give an
 agent `ask_workbook`, `query_table`, `calculate` and `audit_workbook`.
+
+`decode` writes a reconstruction of what the format carries, not your original: hidden rows, charts, pivots and styles are not carried. It refuses to write over an existing file (and never over an input); use a new `-o` name, or `--overwrite` to replace a file that is not an input. `encode` regenerates `model.sheet.md` each time and never writes over a workbook.
 
 Formula cells with no cached value print as `?` unless LibreOffice is installed (`recalc="auto"`). A decoded
 `.xlsx` has no cached values until Excel or LibreOffice opens it.

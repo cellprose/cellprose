@@ -23,9 +23,9 @@ LibreOffice is optional. With it installed, files without cached formula values 
 cellprose encode model.xlsx                      # writes model.sheet.md
 cellprose encode model.xlsx -o - --sheet "P&L"   # one sheet to stdout
 cellprose encode big.xlsx --max-rows 100         # compact profile for long tables
-cellprose decode model.sheet.md                  # writes model.xlsx
-cellprose decode model.sheet.md --recalc auto    # also cache formula values with LibreOffice (may rewrite formats)
 cellprose check model.sheet.md                   # parse and validate, exit 1 on error
+cellprose decode model.sheet.md -o rebuilt.xlsx  # a rebuild in a new file; refuses if rebuilt.xlsx exists (add --overwrite to replace it)
+cellprose decode model.sheet.md -o rebuilt.xlsx --recalc auto   # also cache formula values with LibreOffice (may rewrite formats)
 cellprose audit model.xlsx                       # overrides, broken patterns, hard-coded numbers, errors; no model call
 cellprose ask model.xlsx "Total revenue in 2027?" --model anthropic:claude-haiku-5-5   # one model call plans, the engine computes
 ```
