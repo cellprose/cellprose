@@ -33,7 +33,7 @@ Issues = "https://github.com/cellprose/cellprose/issues"
 
 [project.optional-dependencies]
 mcp = ["mcp>=1.2"]
-dev = ["pytest>=8", "mcp>=1.2", "tiktoken"]
+dev = ["pytest>=8", "mcp>=1.2", "tiktoken", "xlsxwriter"]
 bench = ["anthropic>=1.12", "openai>=2", "tiktoken", "pandas>=2", "markitdown==0.1.7"]
 stats = ["tiktoken"]
 
