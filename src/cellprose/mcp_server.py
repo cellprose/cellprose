@@ -414,20 +414,22 @@ def run_plan(path: str, plan: dict[str, Any]) -> str:
 
 @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
 @_user_errors
-def ask_workbook(path: str, questions: list[str], model: str | None = None) -> str:
+def ask_workbook(path: str, questions: list[str], model: str | None = None, strict: bool = False) -> str:
     """Answer questions about a workbook in one model call: a small Cellprose slice goes to `model`
     ("anthropic:<model>" or "openai:<model>"; default $CELLPROSE_MODEL), which writes a plan of exact operations,
     and the engine runs the plan on the whole workbook. Needs that provider's SDK and API key in the server's
-    environment. Cheapest on many questions about one workbook; ask them together."""
+    environment. Cheapest on many questions about one workbook; ask them together.
+    `sources` says per question whether the answer was "computed" by the engine or written directly by the model
+    ("model", not checked against the workbook). strict=true refuses model-written answers."""
     import json
     from .engine import ask
     from .engine.providers import get_provider
     spec = model or os.environ.get("CELLPROSE_MODEL")
     if not spec:
         raise ValueError("Give a model (e.g. anthropic:claude-haiku-5-5) or set CELLPROSE_MODEL")
-    res = ask(_resolve(path), questions, get_provider(spec))
-    return json.dumps({"answers": [res.answers.get(q["id"]) for q in res.questions], "model_calls": res.rounds,
-                       "operations": res.trace}, default=str)
+    res = ask(_resolve(path), questions, get_provider(spec), strict=strict)
+    return json.dumps({"answers": [res.answers.get(q["id"]) for q in res.questions], "sources": [res.sources.get(q["id"]) for q in res.questions],
+                       "model_calls": res.rounds, "operations": res.trace}, default=str)
 
 
 def main() -> None:
