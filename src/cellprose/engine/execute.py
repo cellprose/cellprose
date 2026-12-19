@@ -283,6 +283,11 @@ def whatif(m: WorkbookModel, set_: dict, read=None, changed=False):
     return after.get(m.norm(read))
 
 
+def is_direct(op) -> bool:
+    """True for a bare answer the model wrote itself, not an operation the engine can run on the workbook."""
+    return not isinstance(op, dict) or ("answer" in op and "op" not in op)
+
+
 def run(m: WorkbookModel, op: dict):
     """(result, None) or (None, error message)."""
     try:

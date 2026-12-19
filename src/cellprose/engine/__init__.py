@@ -33,6 +33,7 @@ class Answers:
     input_tokens: int = 0
     output_tokens: int = 0
     trace: list[dict] = field(default_factory=list)   # every operation run, its result or error
+    sources: dict[str, str] = field(default_factory=dict)   # question id -> "computed" (the engine ran an operation) or "model" (a direct answer the model wrote, not checked against the workbook)
 
     def __getitem__(self, i: int):
         return self.answers.get(self.questions[i]["id"])
@@ -51,10 +52,12 @@ def run_operation(path, op: dict, cache_root=None):
     return res
 
 
-def ask(path, questions, complete, budget: int = 6000, cache_root=None) -> Answers:
+def ask(path, questions, complete, budget: int = 6000, cache_root=None, strict: bool = False) -> Answers:
     """Answer questions about a workbook: ground them, send one small Cellprose slice, run the plan the model writes
     on the whole workbook, and make at most one repair call. `complete` is `providers.get_provider("anthropic:...")`
-    or any `complete(system, prompt) -> object with .text`. `questions` are strings or {"id", "q", "kind"} dicts."""
+    or any `complete(system, prompt) -> object with .text`. `questions` are strings or {"id", "q", "kind"} dicts.
+    `Answers.sources` says per question whether the answer was computed by the engine or written directly by the model.
+    With strict=True a direct answer is refused (the model gets the repair round, and then the question stays unanswered)."""
     if callable(getattr(complete, "complete", None)):
         complete = complete.complete
     if isinstance(complete, str):
@@ -62,7 +65,7 @@ def ask(path, questions, complete, budget: int = 6000, cache_root=None) -> Answe
         complete = get_provider(complete)
     qs = [q if isinstance(q, dict) else {"id": f"q{i + 1}", "q": q} for i, q in enumerate(questions)]
     path = Path(path)
-    out = plan.solve(complete, path, _model(path, cache_root), qs, budget=budget)
+    out = plan.solve(complete, path, _model(path, cache_root), qs, budget=budget, strict=strict)
     calls = out["calls"]
     return Answers(out["answers"], qs, out["rounds"], sum(getattr(c, "input_tokens", 0) or 0 for c in calls),
-                   sum(getattr(c, "output_tokens", 0) or 0 for c in calls), out["trace"])
+                   sum(getattr(c, "output_tokens", 0) or 0 for c in calls), out["trace"], out["sources"])

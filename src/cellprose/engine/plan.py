@@ -134,12 +134,13 @@ def _check(q, result):
     return None
 
 
-def solve(complete, path, m, qs, budget: int = 6000, max_rounds: int = 2) -> dict:
+def solve(complete, path, m, qs, budget: int = 6000, max_rounds: int = 2, strict: bool = False) -> dict:
     t0 = time.perf_counter()
     sl = focused(path, m, [q["q"] for q in qs], budget=budget)
     slice_s = time.perf_counter() - t0
     calls, trace = [], []
-    answers, pending = {}, {}
+    answers, pending, sources = {}, {}, {}
+    direct_error = "a direct answer is not accepted in strict mode; run an operation on the workbook (value, calc, query, ...)"
     res = complete(SYSTEM, round1_prompt(sl.text, qs))
     calls.append(res)
     plan = parse(res.text)
@@ -149,6 +150,7 @@ def solve(complete, path, m, qs, budget: int = 6000, max_rounds: int = 2) -> dic
             pending[q["id"]] = (None, "no plan was given")
             continue
         out, err = execute.run(m, op)
+        err = err or (direct_error if strict and execute.is_direct(op) else None)
         err = err or (None if out is None else _check(q, out))
         trace.append({"round": 1, "q": q["id"], "op": json.dumps(op, default=str)[:300],
                       "result": json.dumps(out, default=str)[:200], "error": err})
@@ -156,6 +158,7 @@ def solve(complete, path, m, qs, budget: int = 6000, max_rounds: int = 2) -> dic
             pending[q["id"]] = (op, err)
         else:
             answers[q["id"]] = out
+            sources[q["id"]] = "model" if execute.is_direct(op) else "computed"
     rounds = 1
     if pending and max_rounds > 1:
         need = {"ranges": [], "find": []}
@@ -176,10 +179,12 @@ def solve(complete, path, m, qs, budget: int = 6000, max_rounds: int = 2) -> dic
             if op is None:
                 continue
             out, err = execute.run(m, op)
+            err = err or (direct_error if strict and execute.is_direct(op) else None)
             err = err or (None if out is None else _check(q, out))
             trace.append({"round": 2, "q": q["id"], "op": json.dumps(op, default=str)[:300],
                           "result": json.dumps(out, default=str)[:200], "error": err})
             if not err:
                 answers[q["id"]] = out
-    return {"answers": answers, "calls": calls, "trace": trace, "rounds": rounds, "slice_tokens": sl.tokens,
+                sources[q["id"]] = "model" if execute.is_direct(op) else "computed"
+    return {"answers": answers, "sources": sources, "calls": calls, "trace": trace, "rounds": rounds, "slice_tokens": sl.tokens,
             "slice_seconds": slice_s, "engine_seconds": time.perf_counter() - t0 - slice_s}

@@ -163,6 +163,26 @@ def test_ask_one_call_runs_the_plan_exactly(book):
     assert out[0] == 100.0
 
 
+def test_ask_says_which_answers_are_computed_and_which_the_model_wrote(book):
+    fake = _Fake('{"q1": {"op": "query", "table": "Orders", "where": [["Region", "=", "North"]], "agg": "sum", '
+                 '"column": "Amount"}, "q2": {"answer": 99}}')
+    out = _pkg.ask(book, ["North total?", "Anything"], fake)
+    assert out.sources == {"q1": "computed", "q2": "model"}
+
+
+def test_ask_strict_refuses_a_direct_answer_and_accepts_the_repair(book):
+    fake = _Fake('{"q1": {"answer": 99}}', '{"q1": {"op": "value", "cell": "Inputs!B1"}}')
+    out = _pkg.ask(book, ["Growth?"], fake, strict=True)
+    assert out.answers == {"q1": 0.1} and out.sources == {"q1": "computed"} and out.rounds == 2
+    assert "strict mode" in fake.prompts[1]
+
+
+def test_ask_strict_leaves_the_question_unanswered_when_the_model_keeps_guessing(book):
+    fake = _Fake('{"q1": {"answer": 99}}', '{"q1": {"answer": 98}}')
+    out = _pkg.ask(book, ["Growth?"], fake, strict=True)
+    assert out.answers == {} and out.sources == {}
+
+
 def test_ask_repairs_once_after_a_failed_operation(book):
     fake = _Fake('{"q1": {"op": "calc", "expr": "Nope!B1*2"}}', '{"q1": {"op": "calc", "expr": "Inputs!B1*2"}}')
     out = _pkg.ask(book, ["Twice the growth rate?"], fake)
