@@ -27,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0       # the freeze gate reads the v0.4.0 tag
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -47,6 +49,7 @@ jobs:
         run: |
           pip install -e ".[dev,mcp]" pytest
           pytest -q tests/test_writer*.py tests/test_reader*.py tests/test_vendor.py tests/test_mcp.py
+          CELLPROSE_REQUIRE_FREEZE=1 pytest -q tests/test_freeze_files.py     # fails if the v0.4.0 tag or a frozen file is missing
           (cd js && npm test)
       - name: Build
         run: |
