@@ -33,7 +33,7 @@ class Answers:
     input_tokens: int = 0
     output_tokens: int = 0
     trace: list[dict] = field(default_factory=list)   # every operation run, its result or error
-    sources: dict[str, str] = field(default_factory=dict)   # question id -> "computed" (the engine ran an operation) or "model" (a direct answer the model wrote, not checked against the workbook)
+    sources: dict[str, str] = field(default_factory=dict)   # question id -> "computed" (the engine ran an operation that read workbook cells), "literal" (it ran but read no cell, so the workbook is not evidence) or "model" (a direct answer the model wrote, not checked against the workbook)
 
     def __getitem__(self, i: int):
         return self.answers.get(self.questions[i]["id"])
@@ -57,7 +57,7 @@ def ask(path, questions, complete, budget: int = 6000, cache_root=None, strict: 
     on the whole workbook, and make at most one repair call. `complete` is `providers.get_provider("anthropic:...")`
     or any `complete(system, prompt) -> object with .text`. `questions` are strings or {"id", "q", "kind"} dicts.
     `Answers.sources` says per question whether the answer was computed by the engine or written directly by the model.
-    With strict=True a direct answer is refused (the model gets the repair round, and then the question stays unanswered)."""
+    With strict=True only answers labelled "computed" are returned: a direct answer or an operation that read no workbook cell is refused (the model gets the repair round, and then the question stays unanswered)."""
     if callable(getattr(complete, "complete", None)):
         complete = complete.complete
     if isinstance(complete, str):

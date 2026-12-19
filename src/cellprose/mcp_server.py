@@ -420,7 +420,8 @@ def ask_workbook(path: str, questions: list[str], model: str | None = None, stri
     and the engine runs the plan on the whole workbook. Needs that provider's SDK and API key in the server's
     environment. Cheapest on many questions about one workbook; ask them together.
     `sources` says per question whether the answer was "computed" by the engine or written directly by the model
-    ("model", not checked against the workbook). strict=true refuses model-written answers."""
+    ("literal" (computed from numbers in the plan, no workbook cell read) or "model" (written by the model, not checked).
+    strict=true returns only "computed" answers and abstains otherwise."""
     import json
     from .engine import ask
     from .engine.providers import get_provider

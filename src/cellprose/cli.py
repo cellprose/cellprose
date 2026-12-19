@@ -54,7 +54,7 @@ def _main(argv: list[str] | None = None) -> int:
     k.add_argument("questions", nargs="+")
     k.add_argument("--model", default="anthropic:claude-haiku-5-5", help="anthropic:<model> or openai:<model> (needs that SDK and its API key)")
     k.add_argument("--json", action="store_true", help="machine-readable output, including the operations that ran")
-    k.add_argument("--strict", action="store_true", help="refuse answers the model wrote itself; only results the engine computed are returned")
+    k.add_argument("--strict", action="store_true", help="only answers computed from workbook cells are returned (refuses the model's own answers and literal-only results)")
     u = sub.add_parser("audit", help="list typed-in overrides, broken formula patterns, hard-coded literals and errors (no model call)")
     u.add_argument("file", type=Path)
     sub.add_parser("pre-commit", help="write and stage a .sheet.md beside each staged .xlsx (used by the git hook)")
@@ -88,7 +88,8 @@ def _main(argv: list[str] | None = None) -> int:
                               "output_tokens": res.output_tokens, "sources": res.sources, "operations": res.trace}, indent=2, default=str))
         else:
             for q in res.questions:
-                note = "  [model's own answer, not computed from the workbook]" if res.sources.get(q["id"]) == "model" else ""
+                note = {"model": "  [model's own answer, not computed from the workbook]",
+                        "literal": "  [computed from numbers in the plan; no workbook cell was read]"}.get(res.sources.get(q["id"]), "")
                 print(f"{q['q']}\n  {res.answers.get(q['id'], '(no answer: the plan failed twice; try a stronger model or ask differently)')}{note}")
             print(f"({res.rounds} model call(s), {res.input_tokens} input / {res.output_tokens} output tokens)", file=sys.stderr)
         return 0
