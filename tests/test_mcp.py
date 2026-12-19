@@ -211,3 +211,27 @@ def test_run_plan_caps_the_operation_count(tmp_path):
     assert ok.count('"q') == MAX_PLAN_OPS
     assert getattr(over, "is_error", None) or getattr(over, "isError", False)
     assert f"At most {MAX_PLAN_OPS}" in _text(over)
+
+
+def test_run_plan_refuses_a_workbook_that_changed_since_the_slice(tmp_path):
+    import json
+    import openpyxl
+    book = tmp_path / "s.xlsx"
+    wb = openpyxl.Workbook()
+    wb.active["A1"] = 5
+    wb.save(book)
+    plan = {"q1": {"op": "value", "cell": "Sheet!A1"}}
+
+    async def fn(s):
+        sl = _text(await s.call_tool("workbook_slice", {"path": str(book), "questions": ["A1?"], "with_revision": True}))
+        rev = sl.splitlines()[0].split()[1]
+        ok = _text(await s.call_tool("run_plan", {"path": str(book), "plan": plan, "revision": rev}))
+        wb2 = openpyxl.Workbook()
+        wb2.active["A1"] = 6
+        wb2.save(book)
+        stale = await s.call_tool("run_plan", {"path": str(book), "plan": plan, "revision": rev})
+        return rev, ok, stale
+    rev, ok, stale = anyio.run(_session_run, fn)
+    assert json.loads(ok) == {"_revision": rev, "q1": 5}
+    assert getattr(stale, "is_error", None) or getattr(stale, "isError", False)
+    assert "changed since the slice" in str(_text(stale))
