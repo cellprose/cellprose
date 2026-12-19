@@ -371,24 +371,28 @@ def _run_plan_description() -> str:
             "workbook_slice first with the questions word for word, then send ONE run_plan with an operation for every "
             "question that needs computing, tracing or more than one or two numbers, and answer from the results. "
             f"`plan` maps your own ids (q1, q2, ...) to one operation each, at most {MAX_PLAN_OPS}. Returns JSON "
-            '{id: result}, or {id: {"error": message}} for an operation that failed.\n' + _plan_ops())
+            '{id: result}, or {id: {"error": message}} for an operation that failed. To pin the workbook, call '
+            'workbook_slice with with_revision=true and pass the revision it prints as `revision`: the call is refused if the file '
+            'changed, and the result then also has a "_revision" key.\n' + _plan_ops())
 
 
 @server.tool(description=_slice_description(), annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 @_user_errors
-def workbook_slice(path: str, questions: list[str]) -> str:
+def workbook_slice(path: str, questions: list[str], with_revision: bool = False) -> str:
     from .engine import _model
     from .engine.context import focused
     qs = [str(q).strip() for q in questions or [] if str(q).strip()]
     if not qs:
         raise ValueError("Give at least one question, word for word")
     p = _resolve(path)
-    return focused(p, _model(p), qs, budget=6000).text
+    m = _model(p)
+    text = focused(p, m, qs, budget=6000).text
+    return f"revision: {m.sha256[:12]}\n" + text if with_revision else text
 
 
 @server.tool(description=_run_plan_description(), annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 @_user_errors
-def run_plan(path: str, plan: dict[str, Any]) -> str:
+def run_plan(path: str, plan: dict[str, Any], revision: str | None = None) -> str:
     import json
     from .engine import _model, execute
     if isinstance(plan, str):
@@ -402,7 +406,10 @@ def run_plan(path: str, plan: dict[str, Any]) -> str:
         raise ValueError(f"At most {MAX_PLAN_OPS} operations per plan (got {len(plan)}); split it into several calls")
     p = _resolve(path)
     m = _model(p)
-    out: dict[str, Any] = {}
+    if revision and not m.sha256.startswith(revision.strip()):
+        raise ValueError(f"The workbook changed since the slice was made (slice revision {revision.strip()}, "
+                         f"file now {m.sha256[:12]}). Ask for a new slice and write the plan again.")
+    out: dict[str, Any] = {"_revision": m.sha256[:12]} if revision else {}
     for k, op in plan.items():
         if not isinstance(op, dict) or "op" not in op:
             out[str(k)] = {"error": 'each operation is an object with an "op", like {"op": "value", "cell": "Sheet1!B5"}'}
