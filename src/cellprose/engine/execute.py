@@ -114,6 +114,15 @@ class _Pow(ast.NodeTransformer):
         return node
 
 
+def _require_cached(m: WorkbookModel, cells) -> None:
+    """A formula cell with no cached value is an unknown, not a blank: a total over it would be silently too small."""
+    missing = [c for c in cells if c in m.formulas and m.values.get(c) is None]
+    if missing:
+        more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
+        raise OpError(f"{', '.join(missing[:3])}{more} hold formulas with no cached value, so the result would be incomplete; "
+                      "recalculate the workbook (LibreOffice) or open and save it in Excel first")
+
+
 def calc(m: WorkbookModel, expr: str):
     e = expr.strip().lstrip("=")
     env = {}
@@ -129,6 +138,7 @@ def calc(m: WorkbookModel, expr: str):
                 raise OpError(f"{cells[0]} holds {v!r}, not a number")
             env[k] = n
         else:
+            _require_cached(m, cells)
             env[k] = [n for n in (_num(m.values.get(c)) for c in cells) if n is not None]
         return k
     e = _ref_regex(m).sub(sub, e)
@@ -229,6 +239,7 @@ def query(m: WorkbookModel, table: str, where=None, agg="sum", column=None, grou
             return addr(sh, rs[0], cc)
         if agg == "cells":
             return [addr(sh, r, cc) for r in rs]
+        _require_cached(m, [addr(sh, r, cc) for r in rs])
         vals = [n for n in (_num(m.values.get(addr(sh, r, cc))) for r in rs) if n is not None]
         if not vals:
             raise OpError("no numeric values in the matching rows")
