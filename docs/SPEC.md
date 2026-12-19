@@ -79,14 +79,14 @@ Note: the first field of each table row is its row number, not a cell; column A 
 ```yaml
 ---
 cellprose: 0.3
-profile: compact          # only when rows were elided (§9)
+profile: compact          # only when rows were elided (§9); `subset` when only some sheets or a cell range were written
 source: model.xlsx        # informational; written by the CLI, omitted in the fixtures
 note: '...'               # informational, single-quoted
 ---
 ```
 
 - `cellprose` — spec version. Required, and always the first key. A writer writes `0.3`. A reader MUST reject a version it does not support; a v0.3 reader supports `0.3` and `0.2`. The format was called Sheetmark before v0.3, and files written then carry the key `sheetmark:` instead of `cellprose:`. A reader MUST accept either key with the same meaning; a writer writes `cellprose`. The two differ only in the grid (§5.2) and in the array-formula block (§8): v0.2 rows have an outer pipe on both sides, and v0.2 has no `arrays` block.
-- `profile` — absent means the file is complete (`full`). `compact` means rows were left out (§9); a reader MUST NOT turn a compact file back into a workbook.
+- `profile` — absent means the file is complete (`full`). `compact` means rows were left out (§9); a reader MUST NOT turn a compact file back into a workbook. `subset` means the writer was asked for only some sheets or one cell range (so other sheets and cells exist but are not here); a reader MUST NOT turn a subset file into a workbook either, but MAY read it. A file that is both elided and a subset says `compact`. v0.3.x readers that do not know `subset` read such a file as complete, so check `profile` before trusting a text as the whole workbook.
 - `source`, `note` — informational. `note` explains `?` cells (§5.3), data-table formulas written as values (§12) and dropped features (§12). Readers ignore both.
 - A writer that emits a `note` uses these texts, in this order and joined by `; `, so the bytes stay canonical (§10):
   1. `? = formula with no cached value; open and save in Excel or LibreOffice to compute`
