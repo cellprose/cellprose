@@ -13,7 +13,7 @@ body:
     id: repro
     attributes:
       label: How to reproduce
-      description: Commands or code. Attach a small .xlsx or the .sheet.md if you can (remove anything private first).
+      description: Commands or code. Prefer a tiny synthetic workbook that shows the problem (a few cells made up for the purpose). Do not attach real financial, customer or personal workbooks to a public issue.
     validations:
       required: true
   - type: input
