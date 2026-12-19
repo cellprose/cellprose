@@ -17,7 +17,7 @@ question.
 ## Why Cellprose
 
 - **It keeps what CSV and MarkItDown drop.** Formulas, cell addresses, merged cells, number formats and named ranges.
-- **Models answer more questions right.** A mean score of 93.8–99.3% (list answers earn partial credit) on 30 real-world workbooks, against 65.9–84.1% for CSV, in a
+- **Models score higher.** A mean score of 93.8–99.3% on 30 real-world workbooks (partial credit for list answers, so not the share answered exactly), against 65.9–84.1% for CSV, in a
   pre-registered run ([results and limits](https://github.com/cellprose/cellprose#what-the-benchmark-showed)).
 - **It costs less per correct answer** than MarkItDown: 40–68% less (0.32–0.60 times as much) in the same run. Against CSV, cost per correct answer was mostly no different.
 - **Workbooks render.** Every file is valid GitHub-Flavored Markdown, so on GitHub, in an editor or in any Markdown
@@ -57,12 +57,12 @@ uncached. Full tables: [benchmarks/RESULTS.md](https://github.com/cellprose/cell
 - **Against an agent that opens the `.xlsx` with a shell,** accuracy is within a few points on most models (up to 3.8 points lower for Cellprose on some), but the agent
   takes 3.5–4.6 turns per workbook call (each call carries a batch of that workbook's questions). Cellprose wins on cost for Sonnet on the real-world set; the other 14 of 16 comparisons are no
   difference. *Limit: one-shot and agent loops spend tokens differently; this compares what a user pays.*
-- **No comparison was a loss.** Run with Cellprose's own tools instead of a shell, an agent cost 0.29–0.79 times as
+- **No registered comparison was a loss, but that is not a guarantee of none.** Many were inconclusive, and the intervals around them still allow a loss. Run with Cellprose's own tools instead of a shell, an agent cost 0.29–0.79 times as
   much per correct answer as the shell agents, winning 14 of 24 comparisons (three overlapping views of the data, so the real-world set is counted twice)
   ([Addendum A](https://github.com/cellprose/cellprose/blob/main/benchmarks/RESULTS.md#addendum-a-cellprose-with-its-own-tools)). *Limit: that addendum was decided
   after the main results were seen; it was frozen and posted before its own first call.*
 
-> Metrics: *score* is the mean of per-question scores, where a list answer earns partial credit. *Cost per correct answer* is the mean cost of a workbook call divided by the mean workbook score, not the dollars spent on one correct answer. *Turns* are counted per workbook call. Ratios compare list prices with every token uncached.
+> Metrics: *score* is the mean of per-question scores, where a list answer earns partial credit; it is not the share of questions answered exactly (the exact-match counts are in the results file). The per-arm tables average over questions, while the registered paired verdicts average over workbooks, so the two can differ. *Cost per correct answer* is the mean cost of a workbook call divided by the mean workbook score, not the dollars spent on one correct answer. *Turns* are counted per workbook call. Ratios compare list prices with every token uncached.
 >
 > Limits: 30 real-world and 28 SpreadsheetBench workbooks, 3 repeats, four models on one date, rule-generated questions, list prices checked 2026-11-11 with every token uncached; nothing pooled across models or corpora.
 > Full list: [benchmarks/RESULTS.md](https://github.com/cellprose/cellprose/blob/main/benchmarks/RESULTS.md#limitations).

@@ -2,7 +2,7 @@
 
 Models read spreadsheets badly when they only see values. CSV hides which numbers are formulas. The raw `.xlsx` buries them in XML spread over a dozen files. Record formats like TOON drop row and column positions, so a model can no longer say *which* cell it means.
 
-Cellprose keeps the grid with its addresses, and puts the logic in a short block of fill ranges after it. A model reads what the sheet does instead of reverse-engineering it from numbers, and in the benchmark that showed up as accuracy: on 30 real-world workbooks, one call with Cellprose answered 93.8–99.3% of questions correctly, against 65.9–84.1% with CSV, mostly on questions that need a formula. See [the benchmarks](/benchmarks) for the verdicts, intervals and limitations.
+Cellprose keeps the grid with its addresses, and puts the logic in a short block of fill ranges after it. A model reads what the sheet does instead of reverse-engineering it from numbers, and in the benchmark that showed up as accuracy: on 30 real-world workbooks, one call with Cellprose scored 93.8–99.3% (a mean over questions, with partial credit for list answers; not the share answered exactly), against 65.9–84.1% with CSV, mostly on questions that need a formula. See [the benchmarks](/benchmarks) for the verdicts, intervals and limitations.
 
 Every Cellprose file is valid GitHub-Flavored Markdown, so a workbook renders as tables on GitHub and a change to one cell is a one-line diff.
 

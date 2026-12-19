@@ -4,7 +4,7 @@
 
 A suite for proving that an independent **writer** (workbook → `.sheet.md`) or **reader** (`.sheet.md` → cells) follows [`docs/SPEC.md`](../docs/SPEC.md) byte for byte. It is language-neutral: the kit is JSON and text files, and the checker runs your implementation as a program.
 
-27 cases cover escaping, fill ranges and overrides, formula-result rounding (including exact halfway ties), region detection, merges, names, sheet states, loose-cell formats, array-formula fallback, and reader-side rejection. Cases 01–06 are the spec's own examples (identical to `tests/golden/spec/`); the rest are new.
+28 cases cover escaping, fill ranges and overrides, formula-result rounding (including exact halfway ties), region detection, merges, names, sheet states, loose-cell formats, array-formula fallback, and reader-side rejection. Cases 01–06 are the spec's own examples (identical to `tests/golden/spec/`); the rest are new.
 
 ## Run it
 
@@ -23,7 +23,7 @@ Pass either flag or both. The checker appends one path to each command:
 
 Useful options: `--list` (show cases), `--only 07 08` (run some, by id or prefix), `-v` (full diffs), `--validate` (check the kit itself). Exit status is 0 when every check passes, 1 when any fails.
 
-A passing writer produces identical bytes for all 20 writer cases. A passing reader decodes 24 files to the expected cells and rejects the 2 it must reject (the compact-profile file and the unsupported version). One of the 24 has an unknown block that the reader must ignore with a warning.
+A passing writer produces identical bytes for all 20 writer cases. A passing reader decodes 25 files to the expected cells and rejects the 2 it must reject (the compact-profile file and the unsupported version). One of the 25 has an unknown block that the reader must ignore with a warning.
 
 The JavaScript writer in [`js/`](../js/README.md) passes all 20 writer cases:
 

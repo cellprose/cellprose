@@ -1,0 +1,28 @@
+{
+ "sheets": [
+  {
+   "name": "Data",
+   "state": "visible",
+   "freeze": null,
+   "merges": [],
+   "names": {
+    "Mine": "Data!$B$1"
+   },
+   "cells": {
+    "A1": {
+     "v": "Rate"
+    },
+    "B1": {
+     "v": 0.05
+    },
+    "A2": {
+     "v": "Total"
+    },
+    "B2": {
+     "f": "B1"
+    }
+   }
+  }
+ ],
+ "names": {}
+}
