@@ -33,13 +33,19 @@ MAX_EXPAND = 50_000       # cells a single range reference may expand to when tr
 
 
 @lru_cache(maxsize=4)
-def _pair(path: str, mtime: float):
+def _pair(path: str, digest: str):
     return load_pair(path)
+
+
+def _digest(p: Path) -> str:
+    """Content key for the caches. A replacement that keeps the modification time (and size) must not be read stale."""
+    import hashlib
+    return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
 def _load(path):
     p = Path(path)
-    return _pair(str(p), p.stat().st_mtime)
+    return _pair(str(p), _digest(p))
 
 
 def _sheet(fwb, name: str):
@@ -200,6 +206,8 @@ def find(path, text: str, sheet: str | None = None, limit: int = MAX_HITS) -> st
 def _refs(fwb, sheet: str, formula: str) -> list[tuple[str, int, int, int, int]]:
     """(sheet, c1, r1, c2, r2) for every range a formula reads; defined names resolved."""
     names = {n.lower(): d.attr_text for n, d in fwb.defined_names.items() if d.attr_text}
+    if sheet in fwb.sheetnames:                       # a sheet-scoped name wins on its own sheet and is invisible elsewhere
+        names.update({n.lower(): d.attr_text for n, d in fwb[sheet].defined_names.items() if d.attr_text})
     out = []
     for t in Tokenizer(formula).items:
         if t.type != "OPERAND" or t.subtype != "RANGE":
@@ -221,7 +229,9 @@ def _refs(fwb, sheet: str, formula: str) -> list[tuple[str, int, int, int, int]]
 def _cells(fwb, refs):
     for sh, c1, r1, c2, r2 in refs:
         n = (c2 - c1 + 1) * (r2 - r1 + 1)
-        if n > MAX_EXPAND:
+        if n > MAX_EXPAND:                 # too big to enumerate: yield the non-empty cells instead of dropping the range
+            for (r, c) in sorted(k for k in fwb[sh]._cells if r1 <= k[0] <= r2 and c1 <= k[1] <= c2):
+                yield f"{quote_sheet(sh)}!{L(c)}{r}"
             continue
         for r in range(r1, r2 + 1):
             for c in range(c1, c2 + 1):
@@ -367,9 +377,9 @@ def _saved_recalc(path: Path, edit=None, timeout: int = 300) -> dict:
 _BASE_CACHE: dict = {}
 
 
-def _base_values(path: str, mtime: float, timeout: int = 300):
-    """Baseline values, cached per (path, mtime) only: the timeout does not change the result."""
-    key = (path, mtime)
+def _base_values(path: str, digest: str, timeout: int = 300):
+    """Baseline values, cached per (path, content hash) only: the timeout does not change the result."""
+    key = (path, digest)
     if key not in _BASE_CACHE:
         if len(_BASE_CACHE) >= 4:
             _BASE_CACHE.pop(next(iter(_BASE_CACHE)))
@@ -393,7 +403,7 @@ def whatif(path, cell: str, value=None, factor: float | None = None, timeout: in
     else:
         new = value
     after = _saved_recalc(p, (sheet, coord, new), timeout)
-    base = _base_values(str(p), p.stat().st_mtime, timeout)
+    base = _base_values(str(p), _digest(p), timeout)
     me = f"{quote_sheet(sheet)}!{coord}"
     changed = sorted((k for k in set(base) | set(after) if k != me and not _same(base.get(k), after.get(k))),
                      key=lambda x: _order(fwb, x))
