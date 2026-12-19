@@ -44,8 +44,10 @@ def _sha(path: Path) -> str:
 
 
 def build(path: Path) -> Prepared:
+    from .. import tools
     from ..tools import index
     t0 = time.perf_counter()
+    tools._pair.cache_clear()       # that cache is keyed by (path, mtime); a replacement that keeps mtime would be read stale
     m = load(path)
     m.dependents_index      # noqa: B018 - built now so a cached copy carries it
     idx = index(path)
@@ -65,6 +67,8 @@ def prepare(path, root: Path | None = None) -> tuple[Prepared, dict]:
         p.model.path = path
         return p, {"hit": True, "seconds": time.perf_counter() - t0, "build_seconds": p.build_seconds}
     p = build(path)
+    if p.sha256 != key:
+        raise RuntimeError(f"{path} changed while it was being read (content hash differs before and after); read it again")
     f.parent.mkdir(parents=True, exist_ok=True)
     with f.open("wb") as fh:
         pickle.dump(p, fh, protocol=pickle.HIGHEST_PROTOCOL)
