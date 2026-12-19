@@ -9,3 +9,10 @@ Check: `python3 benchmarks/freeze.py` rewrites `benchmark.json`; the printed dig
 to a listed file changes the digest, so after the posting such an edit is a deviation and goes in the write-up.
 
 `pilot2.json` belongs to development data (`external/realworld3/`) and is not part of the benchmark.
+
+## After the run
+
+The `src/` files (`writer.py`, `tools.py`) and the `docs/` files (`SPEC.md`, `PROTOCOL*.md`) are listed above because the
+benchmark ran or followed them. They are no longer required to stay byte-identical in the working tree: the package moves on
+from 0.4.1, and `tests/test_freeze_files.py` checks the manifest's `src/` and `docs/` hashes against the `v0.4.0` tag instead. To reproduce the run, check out `v0.4.0`. Other
+listed files (datasets, prompts, runner code) are still checked in place.

@@ -1,0 +1,61 @@
+{
+ "sheets": [
+  {
+   "name": "Ties",
+   "state": "visible",
+   "freeze": null,
+   "merges": [],
+   "names": {},
+   "cells": {
+    "A1": {
+     "v": "Kind"
+    },
+    "B1": {
+     "v": "Result"
+    },
+    "A2": {
+     "v": "Tie, even digit before it"
+    },
+    "B2": {
+     "f": "123456.5",
+     "v": 123456.5
+    },
+    "A3": {
+     "v": "Tie, odd digit before it"
+    },
+    "B3": {
+     "f": "123457.5",
+     "v": 123457.5
+    },
+    "A4": {
+     "v": "Negative tie, even"
+    },
+    "B4": {
+     "f": "-123456.5",
+     "v": -123456.5
+    },
+    "A5": {
+     "v": "Negative tie, odd"
+    },
+    "B5": {
+     "f": "-123457.5",
+     "v": -123457.5
+    },
+    "A6": {
+     "v": "Tie in the fraction"
+    },
+    "B6": {
+     "f": "12345.75",
+     "v": 12345.75
+    },
+    "A7": {
+     "v": "Not a tie"
+    },
+    "B7": {
+     "f": "123456.6",
+     "v": 123456.6
+    }
+   }
+  }
+ ]
+}
