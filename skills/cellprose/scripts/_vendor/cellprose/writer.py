@@ -358,6 +358,8 @@ def dumps_workbook(fwb, vwb, opts: Options | None = None) -> str:
     head = ["---", f"cellprose: {VERSION}"]
     if opts.elided:
         head.append("profile: compact")
+    elif opts.sheets or opts.cell_range:
+        head.append("profile: subset")
     if opts.source:
         head.append(f"source: {opts.source}")
     notes = []

@@ -139,3 +139,18 @@ def test_defined_name_with_no_target_is_left_out(tmp_path):
     wb.save(path)
     text = cellprose.dumps(path, recalc="never")
     assert "Real = Sheet!$A$1" in text and "_xlfn_SINGLE" not in text
+
+
+def test_a_subset_export_says_so_and_will_not_become_a_workbook(tmp_path):
+    import pytest
+    book = BENCH / "05_multisheet_model.xlsx"
+    full = cellprose.dumps(book, recalc="never")
+    assert "profile:" not in full
+    for kw in ({"sheets": ["Costs"]}, {"cell_range": "A1:B4"}):
+        text = cellprose.dumps(book, recalc="never", **kw)
+        assert "profile: subset" in text.split("---")[1]
+        wb = cellprose.load(text)                              # still readable
+        with pytest.raises(cellprose.CompactProfileError, match="subset"):
+            wb.to_xlsx(tmp_path / "x.xlsx")
+        assert not (tmp_path / "x.xlsx").exists()
+    assert cellprose.load(full).to_xlsx(tmp_path / "ok.xlsx").exists()
