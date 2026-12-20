@@ -22,7 +22,7 @@ from openpyxl.utils import get_column_letter as L
 from openpyxl.utils import range_boundaries
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
 
-from ..writer import is_formula_cell, load_pair
+from ..writer import is_array_anchor, is_formula_cell, is_table_cell, load_pair
 
 MAX_EXPAND = 50_000          # cells one reference may expand to (as in cellprose.tools)
 CELL_RE = re.compile(r"^\$?([A-Z]{1,3})\$?(\d+)$")
@@ -96,19 +96,19 @@ class WorkbookModel:
 
     # ------------------------------------------------------------------ basic queries
     def is_formula(self, a: str) -> bool:
-        return a in self.formulas
+        return a in self.formulas or a in self.array_owners
 
     def unknown(self, a: str) -> str | None:
         """Why the value of `a` cannot be used in a calculation, or None when it is usable (a number, text, a cached
         empty string, or a true blank). "uncached": a formula that was never calculated; "error": a cached Excel error."""
         if a in self.errors:
             return f"holds the Excel error {self.errors[a]}"
-        if (a in self.formulas or a in self.array_owners) and self.values.get(a) is None and a not in self.known_empty:
+        if self.is_formula(a) and self.values.get(a) is None and a not in self.known_empty:
             return "is a formula with no cached value"
         return None
 
     def is_typed_number(self, a: str) -> bool:
-        return a not in self.formulas and is_num(self.values.get(a))
+        return not self.is_formula(a) and is_num(self.values.get(a))
 
     def cells_of(self, sheet: str):
         pre = sheet + "!"
@@ -296,8 +296,8 @@ def _parse_range(text: str, host_sheet: str, model_dims: dict, sheets: list[str]
         return None
     max_r, max_c = model_dims.get(sh, (1, 1))
     c1, r1 = c1 or 1, r1 or 1
-    c2 = min(c2 or max_c, max_c) if c2 is None or (c2 or 0) > max_c else c2
-    r2 = min(r2 or max_r, max_r) if r2 is None or (r2 or 0) > max_r else r2
+    c2 = c2 if c2 is not None else max_c
+    r2 = r2 if r2 is not None else max_r
     ends = rng.split(":")
     a1 = ends[0]
     a2 = ends[-1]
@@ -361,7 +361,7 @@ def load(path: str | Path) -> WorkbookModel:
                 if is_formula_cell(c):
                     formulas[a] = c.value[1:]
                     values[a] = vws[c.coordinate].value
-                elif hasattr(c.value, "text"):            # array or data-table formula object: keep its cached value
+                elif is_array_anchor(c) or is_table_cell(c):
                     values[a] = vws[c.coordinate].value
                     owners.add(a)
                 else:

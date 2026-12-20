@@ -1,5 +1,5 @@
 ---
-cellprose: 0.3
+cellprose: 0.4
 profile: subset
 source: model.xlsx
 ---

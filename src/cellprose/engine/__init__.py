@@ -46,7 +46,11 @@ def _model(path, cache_root=None) -> WorkbookModel:
 
 def run_operation(path, op: dict, cache_root=None):
     """Run one engine operation on a workbook with no model call. Raises ValueError with the engine's message."""
-    res, err = execute.run(_model(Path(path), cache_root), op)
+    if isinstance(op, dict) and str(op.get("op", "")).lower() == "whatif":
+        with snapshot(path, cache_root) as (_, model):
+            res, err = execute.run(model, op)
+    else:
+        res, err = execute.run(_model(Path(path), cache_root), op)
     if err:
         raise ValueError(err)
     return res
@@ -64,8 +68,8 @@ def ask(path, questions, complete, budget: int = 6000, cache_root=None, strict: 
         from .providers import get_provider
         complete = get_provider(complete)
     qs = [q if isinstance(q, dict) else {"id": f"q{i + 1}", "q": q} for i, q in enumerate(questions)]
-    path = Path(path)
-    out = plan.solve(complete, path, _model(path, cache_root), qs, budget=budget, strict=strict)
+    with snapshot(path, cache_root) as (snap, model):
+        out = plan.solve(complete, snap, model, qs, budget=budget, strict=strict)
     calls = out["calls"]
     return Answers(out["answers"], qs, out["rounds"], sum(getattr(c, "input_tokens", 0) or 0 for c in calls),
                    sum(getattr(c, "output_tokens", 0) or 0 for c in calls), out["trace"], out["sources"])

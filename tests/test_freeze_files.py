@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
@@ -37,8 +38,20 @@ def _sha(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
-def classify(path: str) -> str:
-    if path.startswith(EXTERNAL_PREFIXES):
+@lru_cache
+def tracked_paths(root: Path) -> frozenset[str]:
+    if tag_present(root):
+        command = ["git", "ls-tree", "-r", "--name-only", "-z", FREEZE_TAG]
+    else:
+        command = ["git", "ls-files", "-z"]
+    result = subprocess.run(command, cwd=root, capture_output=True, check=False)
+    if result.returncode and tag_present(root):
+        result.check_returncode()
+    return frozenset(os.fsdecode(path) for path in result.stdout.split(b"\0") if path)
+
+
+def classify(path: str, tracked: frozenset[str] = frozenset()) -> str:
+    if path.startswith(EXTERNAL_PREFIXES) and path not in tracked:
         return "external"
     return "tag" if path.startswith(SPEC_OF_RECORD) else "tracked"
 
@@ -46,8 +59,9 @@ def classify(path: str) -> str:
 def check_tracked(files: dict, root: Path = ROOT) -> tuple[list[str], list[str]]:
     """(missing, changed) among the tracked entries."""
     missing, changed = [], []
+    tracked = tracked_paths(root)
     for p, h in files.items():
-        if classify(p) != "tracked":
+        if classify(p, tracked) != "tracked":
             continue
         f = root / p
         if not f.is_file():
@@ -90,6 +104,9 @@ def test_frozen_source_files_match_the_release_tag(manifest):
         if REQUIRED:
             pytest.fail(f"tag {FREEZE_TAG} is not in this checkout and CELLPROSE_REQUIRE_FREEZE=1 (fetch with --tags / fetch-depth: 0)")
         pytest.skip(f"tag {FREEZE_TAG} is not in this checkout (fetch tags to run this check)")
+    relative = f"benchmarks/freeze/{manifest}"
+    historical = subprocess.check_output(["git", "show", f"{FREEZE_TAG}:{relative}"], cwd=ROOT)
+    assert (ROOT / relative).read_bytes() == historical, f"{relative} differs from the published freeze manifest"
     absent, bad = check_tag(_files(manifest))
     assert not absent, f"{FREEZE_TAG} does not contain listed files: {absent}"
     assert not bad, f"frozen source files differ from {FREEZE_TAG}: {bad}"
@@ -97,8 +114,9 @@ def test_frozen_source_files_match_the_release_tag(manifest):
 
 @pytest.mark.parametrize("manifest", MANIFESTS)
 def test_external_entries_are_only_the_declared_datasets(manifest):
-    external = [p for p in _files(manifest) if classify(p) == "external"]
-    assert all(p.startswith(EXTERNAL_PREFIXES) for p in external)
+    tracked = tracked_paths(ROOT)
+    assert all(classify(p, tracked) != "external" for p in _files(manifest) if p in tracked)
+    assert classify("benchmarks/external/realworld2/manifest.json", tracked) == "tracked"
     # the scripts that rebuild those datasets are tracked and therefore not exempt
     assert classify("benchmarks/external/realworld2.py") == "tracked"
     assert classify("benchmarks/external/spreadsheetbench.py") == "tracked"

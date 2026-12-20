@@ -45,12 +45,11 @@ def dumps(path: str | Path, *, sheets: list[str] | None = None, cell_range: str 
 def _warn_if_altered(fwb, vwb, text: str, opts: Options) -> None:
     """The text is one line per record, so a formula with a line break, or a result or list literal that reads back
     differently because of the `  # ` and ` ; ` delimiters, cannot be reversed. Read the text back and warn about every
-    formula or list validation *in what was emitted* that comes back different. The text is not changed (format 0.3
-    stays as it is): this only adds a warning, for every option set. With sheets, a range or max_rows, only the
+    formula or list validation *in what was emitted* that comes back different. This check only adds a warning and leaves the serialized bytes unchanged. With sheets, a range or max_rows, only the
     selected sheets and cells, and rows that were not elided, are checked."""
     import warnings
     from openpyxl.utils import range_boundaries
-    from .writer import is_formula_cell, validation_lines  # noqa: F401
+    from .writer import is_array_anchor, is_formula_cell
     partial = bool(opts.sheets or opts.cell_range or opts.max_rows)
     if opts.max_rows:                       # an elided text cannot be parsed; read back the same selection without elision
         with warnings.catch_warnings():
@@ -63,11 +62,6 @@ def _warn_if_altered(fwb, vwb, text: str, opts: Options) -> None:
         warnings.warn(f"the encoded text does not read back ({e}); do not decode it without checking", stacklevel=3)
         return
     bounds = range_boundaries(opts.cell_range) if opts.cell_range else None
-    elided: dict[str, list[tuple[int, int]]] = {}
-    for item in opts.elided:
-        sheet, rows = item.rsplit("!", 1)
-        lo, hi = rows.split("-")
-        elided.setdefault(sheet, []).append((int(lo), int(hi)))
     bad = []
     for ws in fwb.worksheets:
         if opts.sheets and ws.title not in opts.sheets:
@@ -76,14 +70,19 @@ def _warn_if_altered(fwb, vwb, text: str, opts: Options) -> None:
         if sh is None:
             continue
         for (r, c), cell in sorted(ws._cells.items()):
-            if not is_formula_cell(cell):
+            if is_formula_cell(cell):
+                expected_formula = cell.value[1:]
+            elif is_array_anchor(cell):
+                expected_formula = (cell.value.text or "").removeprefix("=")
+            else:
                 continue
             if bounds and not (bounds[1] <= r <= bounds[3] and bounds[0] <= c <= bounds[2]):
                 continue
-            if any(lo <= r <= hi for lo, hi in elided.get(ws.title, ())):
+            if not is_array_anchor(cell) and any(sheet == ws.title and r1 <= r <= r2 and c1 <= c <= c2
+                                                 for sheet, r1, r2, c1, c2 in opts.elided_regions):
                 continue
             got = sh.cells.get((r, c))
-            if got is None or got.formula != cell.value[1:]:
+            if got is None or got.formula != expected_formula:
                 bad.append(f"{ws.title}!{cell.coordinate}")
         expected = sorted(((str(rng), dv.type, dv.operator or None, dv.formula1, dv.formula2 if dv.formula2 is not None else None)
                           for dv in ws.data_validations.dataValidation

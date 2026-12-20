@@ -410,8 +410,7 @@ def run_plan(path: str, plan: dict[str, Any], revision: str | None = None) -> st
     if len(plan) > MAX_PLAN_OPS:
         raise ValueError(f"At most {MAX_PLAN_OPS} operations per plan (got {len(plan)}); split it into several calls")
     if revision is not None:
-        revision = str(revision).strip().lower()
-        if not re.fullmatch(rf"[0-9a-f]{{{REVISION_LEN}}}", revision):
+        if not isinstance(revision, str) or not re.fullmatch(rf"[0-9a-f]{{{REVISION_LEN}}}", revision):
             raise ValueError(f"`revision` must be the {REVISION_LEN}-character token workbook_slice printed "
                              f"(with_revision=true), copied exactly; got {revision!r}")
         reserved = [k for k in plan if str(k).startswith("_")]

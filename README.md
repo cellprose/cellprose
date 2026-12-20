@@ -62,7 +62,7 @@ uncached. Full tables: [benchmarks/RESULTS.md](https://github.com/cellprose/cell
   ([Addendum A](https://github.com/cellprose/cellprose/blob/main/benchmarks/RESULTS.md#addendum-a-cellprose-with-its-own-tools)). *Limit: that addendum was decided
   after the main results were seen; it was frozen and posted before its own first call.*
 
-> Metrics: *score* is the mean of per-question scores, where a list answer earns partial credit; it is not the share of questions answered exactly (the exact-match counts are in the results file). The per-arm tables average over questions, while the registered paired verdicts average over workbooks, so the two can differ. *Cost per correct answer* is the mean cost of a workbook call divided by the mean workbook score, not the dollars spent on one correct answer. *Turns* are counted per workbook call. Ratios compare list prices with every token uncached.
+> Metrics: *score* is the mean of per-question scores, where a list answer earns partial credit; it is not the share of questions answered exactly. The per-arm tables average over questions, while the registered paired verdicts average over workbooks, so the two can differ. *Cost per correct answer* is the mean cost of a workbook call divided by the mean workbook score, not the dollars spent on one correct answer. *Turns* are counted per workbook call. Ratios compare list prices with every token uncached.
 >
 > Limits: 30 real-world and 28 SpreadsheetBench workbooks, 3 repeats, four models on one date, rule-generated questions, list prices checked 2026-11-11 with every token uncached; nothing pooled across models or corpora.
 > Full list: [benchmarks/RESULTS.md](https://github.com/cellprose/cellprose/blob/main/benchmarks/RESULTS.md#limitations).
@@ -109,7 +109,8 @@ cellprose ask model.xlsx "Total Q3 revenue?" --model anthropic:claude-haiku-5-5 
 ```
 
 `audit`, `ask` and the MCP tools keep a prepared copy of each workbook they read (formulas, values and a text rendering)
-in `~/.cache/cellprose/engine` (or `$CELLPROSE_CACHE`). Delete that folder to remove those copies; do it for workbooks
+in `$CELLPROSE_CACHE/engine` when configured, otherwise in `$XDG_CACHE_HOME/cellprose/engine` or
+`~/.cache/cellprose/engine`. Delete that folder to remove those copies; do it for workbooks
 that hold sensitive data.
 
 ```python

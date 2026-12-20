@@ -43,7 +43,7 @@ def test_list_and_read(tmp_path):
         return listing, sheet
     listing, sheet = anyio.run(_session_run, fn)
     assert "4 sheet(s)" in listing and "Summary" in listing
-    assert sheet.startswith("---\ncellprose: 0.3")
+    assert sheet.startswith("---\ncellprose: 0.4\nprofile: subset\n")
     assert "# Sheet: Summary" in sheet and "# Sheet: Inputs" not in sheet
     assert "B2:D2 = Revenue!B5" in sheet
 

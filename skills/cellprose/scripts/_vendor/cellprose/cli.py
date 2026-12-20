@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -52,7 +53,16 @@ def _atomic(out: Path, write, *, overwrite: bool) -> None:
         write(tmp)
         umask = os.umask(0)
         os.umask(umask)
-        os.chmod(tmp, 0o666 & ~umask)       # mkstemp creates 0600; a normal output follows the user's umask
+        mode = 0o666 & ~umask
+        if overwrite:
+            try:
+                existing = out.lstat().st_mode
+            except FileNotFoundError:
+                pass
+            else:
+                if stat.S_ISREG(existing):
+                    mode = existing & 0o777
+        os.chmod(tmp, mode)
         if overwrite:
             os.replace(tmp, out)
         else:

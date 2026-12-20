@@ -38,7 +38,7 @@ const lean = Object.values(run.addendum.views).flatMap((v) => v.verdicts);
       <div class="stat"><b>{{ range(mid.map((v) => v.ratio), 2) }}×</b>
         <span>MarkItDown's cost per correct answer; a win in {{ wins(mid) }} of {{ mid.length }} model-and-corpus pairs</span></div>
     </div>
-    <p class="muted small">{{ all.length }} pre-registered comparisons: {{ wins(all) }} wins, {{ all.filter((v) => v.verdict === 'loss').length }} losses, the rest no difference. No difference means the interval allowed either outcome, so a loss is not ruled out; the comparisons are three overlapping views of two workbook sets, with {{ run.repeats }} repeats. Against agents that open the <code>.xlsx</code> with a shell, cost is mostly no difference. Every number has its limits <a href="#limits">below</a>.</p>
+    <p class="muted small">{{ all.length }} pre-registered comparisons: {{ wins(all) }} wins, {{ all.filter((v) => v.verdict === 'loss').length }} losses, the rest no difference. These are the main study comparisons across two workbook sets, with {{ run.repeats }} repeats. Inconclusive comparisons did not meet the decision rule for a win or loss, which includes a score gate for wins. Against agents that open the <code>.xlsx</code> with a shell, cost is mostly no difference. Every number has its limits <a href="#limits">below</a>.</p>
   </LiveBlock>
 
   <LiveBlock id="scorecost" win="Score vs cost.xls">

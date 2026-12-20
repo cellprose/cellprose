@@ -301,7 +301,7 @@ def whatif(m: WorkbookModel, set_: dict, read=None, changed=False):
     edits = {}
     for k, v in (set_ or {}).items():
         a = m.norm(k)
-        if a in m.formulas:
+        if m.is_formula(a):
             raise OpError(f"{a} holds a formula; set an input cell")
         edits[a] = v
     if not edits:
@@ -372,7 +372,9 @@ def run(m: WorkbookModel, op: dict, used: set | None = None):
         if kind == "whatif":
             return whatif(m, op.get("set"), op.get("read"), bool(op.get("changed"))), None
         if kind == "audit":
-            return audit(m, op.get("sheet"), str(op.get("check", ""))), None
+            result = audit(m, op.get("sheet"), str(op.get("check", "")))
+            used.update(result)
+            return result, None
         if kind == "need":
             return None, "need"
         raise OpError(f"unknown op {kind!r}")

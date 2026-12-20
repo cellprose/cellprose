@@ -23,7 +23,7 @@ from openpyxl.utils import column_index_from_string, range_boundaries
 from openpyxl.utils import get_column_letter as L
 
 LEGEND_PREFIX = "Note: the first field of each table row is its row number, not a cell;"
-SUPPORTED = ("0.2", "0.3")     # 0.2 grids have outer pipes on every row, 0.3 grids have none
+SUPPORTED = ("0.2", "0.3", "0.4")     # 0.2 grids have outer pipes on every row, 0.3 grids have none
 NUMBER = re.compile(r"^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$")
 DATETIME = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2}))?$")
 TIME = re.compile(r"^(\d{2}):(\d{2}):(\d{2})$")
@@ -420,6 +420,8 @@ def load(text: str) -> Workbook:
     version = wb.meta.get("cellprose") or wb.meta.get("sheetmark")      # `sheetmark:` is the key of files written before the rename
     if version not in SUPPORTED:
         raise ParseError(f"unsupported cellprose version {version!r}; this reader handles {', '.join(SUPPORTED)}", 2)
+    if version == "0.4" and wb.meta.get("profile") != "subset":
+        raise ParseError("Cellprose 0.4 requires profile: subset", 2)
     bare = version != "0.2"
     if wb.meta.get("profile") == "compact":
         raise CompactProfileError("compact-profile files omit rows and cannot be converted back to a workbook", 2)

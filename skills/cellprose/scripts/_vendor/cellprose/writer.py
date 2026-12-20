@@ -38,6 +38,7 @@ from openpyxl.utils import range_boundaries
 from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 
 VERSION = "0.3"
+SUBSET_VERSION = "0.4"
 # SPEC §3.1 (revision 0.3.1): the first field of every table row is its row number. Haiku 5.5 counted that field as column A
 # and answered one column too far right (experiments/E31). The legend costs about 28 tokens.
 LEGEND_A = "Note: the first field of each table row is its row number, not a cell; column A is the second field."
@@ -218,6 +219,7 @@ class Options:
     elided: list[str] = field(default_factory=list)
     dropped_tables: list[str] = field(default_factory=list)   # data-table cells written as a value
     legend: bool = True                    # the row-number legend after the front matter (SPEC §3.1)
+    elided_regions: list[tuple[str, int, int, int, int]] = field(default_factory=list)  # sheet, first/last row and column
 
 
 def _in_range(r, c, bounds):
@@ -299,6 +301,7 @@ def dumps_workbook(fwb, vwb, opts: Options | None = None) -> str:
                 body += ["```elided", f"rows: {hidden_rows[0]}-{hidden_rows[-1]}  # {len(hidden_rows)} rows not shown",
                          "```", ""]
                 opts.elided.append(f"{fws.title}!{hidden_rows[0]}-{hidden_rows[-1]}")
+                opts.elided_regions.append((fws.title, hidden_rows[0], hidden_rows[-1], c1, c2))
             fcells = {(r, c): fws.cell(row=r, column=c).value for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)
                       if is_formula_cell(fws.cell(row=r, column=c))}
             if fcells:
@@ -356,7 +359,8 @@ def dumps_workbook(fwb, vwb, opts: Options | None = None) -> str:
     if opts.dropped_tables:
         warnings.warn(f"data-table formulas are not supported; wrote their cached values as typed values: "
                       f"{', '.join(opts.dropped_tables)}", stacklevel=2)
-    head = ["---", f"cellprose: {VERSION}"]
+    subset = (opts.sheets or opts.cell_range) and not opts.elided
+    head = ["---", f"cellprose: {SUBSET_VERSION if subset else VERSION}"]
     if opts.elided:
         head.append("profile: compact")
     elif opts.sheets or opts.cell_range:

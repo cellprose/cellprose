@@ -246,7 +246,7 @@ def _refs(fwb, sheet: str, formula: str) -> list[tuple[str, int, int, int, int]]
             except Exception:
                 continue
             c1, r1 = c1 or 1, r1 or 1
-            c2, r2 = min(c2 or max_c, max_c), min(r2 or max_r, max_r)
+            c2, r2 = c2 or max(c1, max_c), r2 or max(r1, max_r)
             out.append((sh, c1, r1, c2, r2))
     return out
 

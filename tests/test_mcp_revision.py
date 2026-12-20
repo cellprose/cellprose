@@ -64,6 +64,13 @@ def test_blank_short_or_malformed_tokens_are_refused(env, bad):
         srv.run_plan(str(live), {"q1": {"op": "value", "cell": "Sheet!B1"}}, revision=bad)
 
 
+def test_valid_token_with_added_whitespace_is_refused(env):
+    live, _ = env
+    token = _slice(live).splitlines()[0].split()[-1]
+    with pytest.raises(Exception, match="revision"):
+        srv.run_plan(str(live), {"q1": {"op": "value", "cell": "Sheet!B1"}}, revision=" " + token)
+
+
 def test_a_caller_operation_cannot_overwrite_response_metadata(env):
     live, _ = env
     token = _slice(live).split("\n", 1)[0].split()[1]

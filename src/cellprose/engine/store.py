@@ -13,6 +13,7 @@ import hashlib
 import os
 import pickle
 import time
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from .context import full_text, tokens
 from .model import WorkbookModel, load
 
 def default_root() -> Path:
-    """Where prepared workbooks are cached: $CELLPROSE_CACHE, else the user cache directory."""
+    """Prepared workbook cache under the configured Cellprose cache directory."""
     import os
     env = os.environ.get("CELLPROSE_CACHE")
     base = Path(env) if env else Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "cellprose"
@@ -39,7 +40,7 @@ class Prepared:
     cache_version: int = 0
 
 
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 """Bumped whenever a field of Prepared or WorkbookModel changes. The version is part of the cache file name, so an entry
 written by older code is never loaded (and never half-works); it is simply built again."""
 
@@ -103,10 +104,14 @@ def prepare(path, root: Path | None = None) -> tuple[Prepared, dict]:
         return p, {"hit": True, "seconds": time.perf_counter() - t0, "build_seconds": p.build_seconds}
     p = build(path, data)
     f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_suffix(f".{os.getpid()}.tmp")
-    with tmp.open("wb") as fh:
-        pickle.dump(p, fh, protocol=pickle.HIGHEST_PROTOCOL)
-    os.replace(tmp, f)
+    fh = tempfile.NamedTemporaryFile(dir=f.parent, prefix=f".{f.stem}-", suffix=".tmp", delete=False)
+    tmp = Path(fh.name)
+    try:
+        with fh:
+            pickle.dump(p, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, f)
+    finally:
+        tmp.unlink(missing_ok=True)
     return p, {"hit": False, "seconds": time.perf_counter() - t0, "build_seconds": p.build_seconds,
                "bytes": f.stat().st_size}
 

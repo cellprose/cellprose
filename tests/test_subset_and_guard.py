@@ -1,5 +1,5 @@
 """Audit F09 and F10: the ambiguity warning covers every option set and flags only real losses, and a subset export
-cannot become a workbook through any public route. Format 0.3 is unchanged: the version line stays `cellprose: 0.3`."""
+cannot become a workbook through any public route. A subset carries a version that historical readers reject."""
 import warnings
 
 import openpyxl
@@ -109,7 +109,7 @@ def test_a_subset_that_keeps_no_name_of_an_excluded_sheet_parses(tmp_path):
     p, text = subset_text(tmp_path)
     assert "Other!Local" not in text and "Data!Mine" in text            # scoped names follow the sheets that were written
     wb = cellprose.load(text)
-    assert wb.meta["profile"] == "subset" and wb.meta["cellprose"] == "0.3"       # the format version did not change
+    assert wb.meta["profile"] == "subset" and wb.meta["cellprose"] == "0.4"
 
 
 def test_every_public_route_from_a_subset_to_a_workbook_is_refused(tmp_path):
