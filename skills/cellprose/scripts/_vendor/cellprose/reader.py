@@ -180,6 +180,7 @@ class Workbook:
     names: dict[str, str] = field(default_factory=dict)
     meta: dict[str, str] = field(default_factory=dict)      # front matter
     warnings: list[str] = field(default_factory=list)
+    _merged_cells: int = field(default=0, init=False, repr=False, compare=False)
 
     def sheet(self, name: str) -> Sheet:
         return next(s for s in self.sheets if s.name == name)
@@ -620,7 +621,7 @@ def _read_block(wb: Workbook, sheet: Sheet | None, kind: str, body, n: int) -> N
             if not line.strip():
                 continue
             area = _range_area(line.strip(), k)
-            wb._merged_cells = getattr(wb, "_merged_cells", 0) + area
+            wb._merged_cells += area
             if wb._merged_cells > MAX_RANGE_CELLS:
                 raise ParseError(f"merged ranges cover more than {MAX_RANGE_CELLS} cells in total", k)
             sheet.merges.append(line.strip())

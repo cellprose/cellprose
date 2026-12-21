@@ -176,10 +176,15 @@ def test_huge_merge_range_is_rejected_before_it_reaches_openpyxl(rng):
         reader.load(HEAD + f"```merges\n{rng}\n```\n")
 
 
-def test_merged_area_of_a_whole_file_is_bounded():
-    lines = "\n".join(f"A{i * 1001 + 1}:XFD{i * 1001 + 1000}" for i in range(3))
-    with pytest.raises(reader.ParseError):
-        reader.load(HEAD + f"```merges\n{lines}\n```\n")
+def test_merged_area_of_a_whole_file_is_bounded(monkeypatch):
+    monkeypatch.setattr(reader, "MAX_RANGE_CELLS", 8)
+    first = HEAD + "```merges\nA1:B2\n```\n"
+    second = first + "\n# Sheet: Other\n\n```merges\nA1:B2\n```\n"
+    wb = reader.load(second)
+    assert len(wb.sheets) == 2 and all(sheet.merges == ["A1:B2"] for sheet in wb.sheets)
+    third = second + "\n# Sheet: Extra\n\n```merges\nA1:A2\n```\n"
+    with pytest.raises(reader.ParseError, match="8 cells in total"):
+        reader.load(third)
 
 
 def test_normal_merge_still_loads():

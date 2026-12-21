@@ -124,3 +124,12 @@ test('reads the JS writer full and compact versions', () => {
   assert.equal(full.version, '0.3');
   assert.equal(full.profile, 'full');
 });
+
+test('opens a headerless excerpt with an unknown profile', () => {
+  const excerpt = '# Sheet: Data\n\n```cells\nA1: 7\n```\n';
+  const parsed = C.parse(excerpt);
+  assert.equal(parsed.version, null);
+  assert.equal(parsed.profile, null);
+  assert.equal(C.cellInfo(parsed, 'Data', 'A1').value, 7);
+  assert.throws(() => C.parse('---\ncellprose: 0.4\n'), /front matter is not closed/);
+});
