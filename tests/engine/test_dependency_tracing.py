@@ -46,4 +46,3 @@ def test_a_local_name_is_not_visible_on_another_sheet(tmp_path):
     m = model.load(p)
     assert m.precedents("East!B1") == {"East!A1"}
     assert m.precedents("West!B1") == set()          # Excel gives #NAME? there; never borrow East's name
-
