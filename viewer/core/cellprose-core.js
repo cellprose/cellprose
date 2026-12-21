@@ -1,4 +1,4 @@
-// Cellprose viewer core: parse a v0.3 (or v0.2) `.sheet.md` text and answer cell questions.
+// Cellprose viewer core: parse a v0.2, v0.3, or v0.4 subset `.sheet.md` text and answer cell questions.
 // No DOM, no network. Works as a classic script (global `CellproseCore`) and as a CommonJS module,
 // so the browser extension, the tests and a future review app can all load it unchanged.
 (function (root) {
@@ -112,15 +112,23 @@
 
   function parse(text) {
     const lines = text.replace(/\r\n?/g, '\n').split('\n');
-    const wb = { version: null, sheets: [], names: {} };
-    let i = 0;
-    if (lines[0] === '---') {
-      for (i = 1; i < lines.length && lines[i] !== '---'; i++) {
-        const m = /^(?:cellprose|sheetmark):\s*(\S+)/.exec(lines[i]);
-        if (m) wb.version = m[1];
-      }
-      i++;
+    if (lines[0].trim() !== '---') throw new Error("Cellprose file must start with front matter");
+    const fields = new Map();
+    let i = 1;
+    for (; i < lines.length && lines[i].trim() !== '---'; i++) {
+      const colon = lines[i].indexOf(':');
+      if (colon < 0) continue;
+      const key = lines[i].slice(0, colon).trim();
+      const value = lines[i].slice(colon + 1).trim().replace(/^'(.*)'$/, '$1');
+      fields.set(key, value);
     }
+    if (i === lines.length) throw new Error("Cellprose front matter is not closed");
+    i++;
+    const version = fields.get('cellprose') || fields.get('sheetmark');
+    if (!['0.2', '0.3', '0.4'].includes(version)) throw new Error(`Unsupported Cellprose version: ${version}`);
+    const profile = fields.get('profile');
+    if (version === '0.4' && profile !== 'subset') throw new Error('Cellprose 0.4 requires profile: subset');
+    const wb = { version, profile: profile || 'full', sheets: [], names: {} };
     let sheet = null, region = null, inNames = false;
     for (; i < lines.length; i++) {
       const line = lines[i];

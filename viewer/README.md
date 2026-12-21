@@ -14,7 +14,7 @@ Nothing leaves the browser: the extension reads the file you are already viewing
 
 | Path | What |
 | --- | --- |
-| `core/cellprose-core.js` | The library: parse v0.2 and v0.3 text, `cellInfo`, `formulaAt`, `refsOf`, `rangeToTSV`. No DOM, no network. Loads as a classic script or `require()`. |
+| `core/cellprose-core.js` | The library: parse v0.2, v0.3, and v0.4 subset text, `cellInfo`, `formulaAt`, `refsOf`, `rangeToTSV`. No DOM, no network. Loads as a classic script or `require()`. |
 | `extension/` | The Manifest V3 shell: `manifest.json`, `content.js` (DOM and GitHub glue), `content.css`. `extension/cellprose-core.js` is a copy of the core. |
 | `test/core.test.js` | Unit tests for the core, run on the golden file in `tests/golden/`. |
 | `e2e/` | A fixture page and a Playwright script for clicking through the real DOM. Manual, not in CI. |

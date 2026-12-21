@@ -122,3 +122,38 @@ def test_array_owner_with_normalized_formula_warns(tmp_path):
     wb.save(source)
     with pytest.warns(UserWarning, match="Sheet!Z5"):
         dumps(source, recalc="never")
+
+
+def test_operations_refuse_ranges_above_the_cell_budget(tmp_path, monkeypatch):
+    from cellprose.engine import engine
+
+    source = workbook(tmp_path / "budget.xlsx")
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(engine, "MAX_OPERATION_CELLS", 4, raising=False)
+    assert run_operation(source, {"op": "calc", "expr": "SUM(Sheet!A2:A5)"}, cache) == 10
+    for op in (
+        {"op": "calc", "expr": "SUM(Sheet!A2:A6)"},
+        {"op": "calc", "expr": "SUM(Sheet!A2:A4)+SUM(Sheet!A2:A4)"},
+        {"op": "query", "table": "Sheet!A1:A5", "column": "Amount"},
+        {"op": "typed", "range": "Sheet!A1:A5"},
+    ):
+        with pytest.raises(ValueError, match="cell budget"):
+            run_operation(source, op, cache)
+
+
+def test_index_budget_preserves_dependents_without_expanding_all_edges(tmp_path, monkeypatch):
+    from cellprose.engine import model
+
+    source = workbook(tmp_path / "trace-budget.xlsx")
+    wb = openpyxl.load_workbook(source)
+    wb.active["B1"] = "=SUM(A1:A3)"
+    wb.active["B2"] = "=SUM(A2:A4)"
+    wb.save(source)
+    monkeypatch.setattr(model, "MAX_INDEX_EDGES", 3, raising=False)
+    monkeypatch.setattr(tools, "MAX_INDEX_EDGES", 3, raising=False)
+    m = model.load(source)
+    assert len(m.dependents_index) == 3
+    assert m.dependents("Sheet!A4") == {"Sheet!B2"}
+    idx = tools._dependents_index(wb)
+    assert len(idx.small) == 3
+    assert idx.get("Sheet!A4") == {"Sheet!B2"}

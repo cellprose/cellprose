@@ -22,9 +22,11 @@ from openpyxl.utils import get_column_letter as L
 from openpyxl.utils import range_boundaries
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
 
+from ..reader import MAX_COL, MAX_ROW
 from ..writer import is_array_anchor, is_formula_cell, is_table_cell, load_pair
 
 MAX_EXPAND = 50_000          # cells one reference may expand to (as in cellprose.tools)
+MAX_INDEX_EDGES = 250_000  # larger indexes keep remaining references as rectangles
 CELL_RE = re.compile(r"^\$?([A-Z]{1,3})\$?(\d+)$")
 VOLATILE = re.compile(r"\b(RAND|RANDBETWEEN|NOW|TODAY|OFFSET|INDIRECT|CELL|INFO)\s*\(", re.I)
 
@@ -165,11 +167,13 @@ class WorkbookModel:
         if self._dependents is None:
             idx: dict[str, set[str]] = defaultdict(set)
             big: list[tuple[Ref, str]] = []
+            remaining = MAX_INDEX_EDGES
             for f, refs in self.refs.items():
                 for ref in refs:
-                    if ref.size > MAX_EXPAND:
+                    if ref.size > min(MAX_EXPAND, remaining):
                         big.append((ref, f))      # kept as rectangles: tested by membership, never expanded
                         continue
+                    remaining -= ref.size
                     for p in ref.cells():
                         idx[p].add(f)
             self._dependents = dict(idx)
@@ -298,6 +302,8 @@ def _parse_range(text: str, host_sheet: str, model_dims: dict, sheets: list[str]
     c1, r1 = c1 or 1, r1 or 1
     c2 = c2 if c2 is not None else max_c
     r2 = r2 if r2 is not None else max_r
+    if not (1 <= r1 <= max(r1, r2) <= MAX_ROW and 1 <= c1 <= max(c1, c2) <= MAX_COL):
+        return None
     ends = rng.split(":")
     a1 = ends[0]
     a2 = ends[-1]

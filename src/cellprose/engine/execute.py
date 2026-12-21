@@ -31,7 +31,6 @@ import math
 import re
 import statistics
 
-from openpyxl.utils import range_boundaries
 
 from . import engine, lint
 from .model import WorkbookModel, addr, is_num, parse_addr
@@ -50,10 +49,12 @@ def _ref_regex(m: WorkbookModel):
     return re.compile(r"(?<![A-Za-z0-9_])((?:" + "|".join(alts) + r")!\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?)")
 
 
-def _cells(m: WorkbookModel, ref: str) -> list[str]:
+def _cells(m: WorkbookModel, ref: str, limit: int) -> list[str]:
     ref = ref.strip()
     if ":" in ref.split("!")[-1]:
-        return engine.expand_range(m, ref)
+        return engine.expand_range(m, ref, limit=limit)
+    if limit < 1:
+        raise OpError("calculation exceeds its cell budget")
     return [m.norm(ref)]
 
 
@@ -130,11 +131,14 @@ def _require_known(m: WorkbookModel, cells, what: str = "the result") -> None:
 def calc(m: WorkbookModel, expr: str, used: set | None = None):
     e = expr.strip().lstrip("=")
     env = {}
+    remaining = engine.MAX_OPERATION_CELLS
 
     def sub(mm):
+        nonlocal remaining
         ref = mm.group(1)
         k = f"__r{len(env)}"
-        cells = _cells(m, ref)
+        cells = _cells(m, ref, remaining)
+        remaining -= len(cells)
         if used is not None:
             used.update(cells)
         if len(cells) == 1 and ":" not in ref.split("!")[-1]:
@@ -178,7 +182,7 @@ def _table(m: WorkbookModel, table: str):
     if "!" in t:
         sh, body = t.replace("$", "").rsplit("!", 1)
         sh = m.resolve_sheet(sh)
-        c1, r1, c2, r2 = range_boundaries(body.upper())
+        c1, r1, c2, r2 = engine.checked_range(body)
         return sh, r1, c1, r2, c2
     sh = m.resolve_sheet(t)
     hi_r, hi_c = m.dims.get(sh, (1, 1))

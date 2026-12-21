@@ -360,16 +360,23 @@ def _check_budget(wb: "Workbook", n: int) -> None:
         raise ParseError(f"file defines more than {MAX_CELLS} cells", n)
 
 
-def _range_area(rng: str, n: int) -> int:
-    """Number of cells a range names, checked against the worksheet limits without listing them."""
+def _range_bounds(rng: str, n: int) -> tuple[int, int, int, int]:
+    """Validate a worksheet rectangle without listing its cells."""
     try:
         c1, r1, c2, r2 = range_boundaries(rng)
     except Exception:
         raise ParseError(f"bad range {rng!r}", n) from None
     if None in (c1, r1, c2, r2):
         raise ParseError(f"bad range {rng!r}", n)
-    if r2 > MAX_ROW or c2 > MAX_COL:
+    if not all(1 <= r <= MAX_ROW for r in (r1, r2)) or not all(1 <= c <= MAX_COL for c in (c1, c2)):
         raise ParseError(f"range {rng!r} is outside the worksheet", n)
+    if r1 > r2 or c1 > c2:
+        raise ParseError(f"range {rng!r} has reversed worksheet bounds", n)
+    return c1, r1, c2, r2
+
+
+def _range_area(rng: str, n: int) -> int:
+    c1, r1, c2, r2 = _range_bounds(rng, n)
     area = (r2 - r1 + 1) * (c2 - c1 + 1)
     if area > MAX_RANGE_CELLS:
         raise ParseError(f"range {rng!r} covers more than {MAX_RANGE_CELLS} cells", n)
@@ -377,14 +384,7 @@ def _range_area(rng: str, n: int) -> int:
 
 
 def _cells_in(rng: str, n: int):
-    try:
-        c1, r1, c2, r2 = range_boundaries(rng)
-    except Exception:
-        raise ParseError(f"bad range {rng!r}", n) from None
-    if None in (c1, r1, c2, r2):
-        raise ParseError(f"bad range {rng!r}", n)
-    if r2 > MAX_ROW or c2 > MAX_COL:
-        raise ParseError(f"range {rng!r} is outside the worksheet", n)
+    c1, r1, c2, r2 = _range_bounds(rng, n)
     if (r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS:
         raise ParseError(f"range {rng!r} covers more than {MAX_RANGE_CELLS} cells", n)
     return [(r, c) for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]

@@ -24,11 +24,13 @@ from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.utils import get_column_letter as L
 from openpyxl.utils import range_boundaries
 
+from .reader import MAX_COL, MAX_ROW
 from .writer import Options, detect_regions, dumps_workbook, fmt_value, is_formula_cell, load_pair, quote_sheet
 
 OUTLINE_ROWS = 6          # rows kept per region in the outline (head + tail), before the rest is elided
 MAX_HITS = 30
 MAX_EXPAND = 50_000       # cells a single range reference may expand to when tracing (whole-column refs are clipped)
+MAX_INDEX_EDGES = 250_000  # larger indexes keep remaining references as rectangles
 
 
 _PAIRS: dict = {}      # content digest -> (fwb, vwb); at most 4, oldest dropped
@@ -247,7 +249,8 @@ def _refs(fwb, sheet: str, formula: str) -> list[tuple[str, int, int, int, int]]
                 continue
             c1, r1 = c1 or 1, r1 or 1
             c2, r2 = c2 or max(c1, max_c), r2 or max(r1, max_r)
-            out.append((sh, c1, r1, c2, r2))
+            if 1 <= r1 <= r2 <= MAX_ROW and 1 <= c1 <= c2 <= MAX_COL:
+                out.append((sh, c1, r1, c2, r2))
     return out
 
 
@@ -292,15 +295,18 @@ class _DependentsIndex:
 
 def _dependents_index(fwb):
     idx = _DependentsIndex()
+    remaining = MAX_INDEX_EDGES
     for ws in fwb.worksheets:
         for (r, c), cell in sorted(ws._cells.items()):      # existing cells only: iter_rows would create the whole grid
             if is_formula_cell(cell):
                 me = f"{quote_sheet(ws.title)}!{cell.coordinate}"
                 for ref in _refs(fwb, ws.title, cell.value):
                     sh, c1, r1, c2, r2 = ref
-                    if (c2 - c1 + 1) * (r2 - r1 + 1) > MAX_EXPAND:
+                    size = (c2 - c1 + 1) * (r2 - r1 + 1)
+                    if size > min(MAX_EXPAND, remaining):
                         idx.big.append((sh, c1, r1, c2, r2, me))
                     else:
+                        remaining -= size
                         for p in _cells(fwb, [ref]):
                             idx.small[p].add(me)
     return idx

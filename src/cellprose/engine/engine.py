@@ -18,7 +18,10 @@ from pathlib import Path
 from openpyxl.utils import get_column_letter as L
 from openpyxl.utils import range_boundaries
 
+from ..reader import MAX_COL, MAX_ROW
 from .model import WorkbookModel, addr, is_num, parse_addr
+
+MAX_OPERATION_CELLS = 1_000_000  # explicit calculation and query range budget
 
 
 def precedents(m: WorkbookModel, cell: str) -> list[str]:
@@ -37,14 +40,24 @@ def impact_static(m: WorkbookModel, cell: str) -> list[str]:
     return dependents(m, cell, transitive=True)
 
 
-def expand_range(m: WorkbookModel, rng: str, default_sheet: str | None = None) -> list[str]:
+def checked_range(body: str, limit: int | None = None) -> tuple[int, int, int, int]:
+    c1, r1, c2, r2 = range_boundaries(body.upper())
+    if None in (c1, r1, c2, r2) or not (1 <= r1 <= r2 <= MAX_ROW and 1 <= c1 <= c2 <= MAX_COL):
+        raise ValueError(f"range {body!r} has invalid worksheet bounds")
+    budget = MAX_OPERATION_CELLS if limit is None else limit
+    if (c2 - c1 + 1) * (r2 - r1 + 1) > budget:
+        raise ValueError(f"range {body!r} exceeds the operation's {budget:,}-cell budget")
+    return c1, r1, c2, r2
+
+
+def expand_range(m: WorkbookModel, rng: str, default_sheet: str | None = None, *, limit: int | None = None) -> list[str]:
     rng = rng.strip().replace("$", "")
     if "!" in rng:
         sh, body = rng.rsplit("!", 1)
         sh = m.resolve_sheet(sh)
     else:
         sh, body = default_sheet or m.sheets[0], rng
-    c1, r1, c2, r2 = range_boundaries(body.upper())
+    c1, r1, c2, r2 = checked_range(body, limit)
     return [addr(sh, r, c) for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]
 
 

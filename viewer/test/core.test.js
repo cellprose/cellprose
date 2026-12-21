@@ -100,3 +100,27 @@ test('short rows are padded and an arrays block gives every cell of the array it
   assert.equal(C.cellInfo(w, 'S', 'B2').formula, '=A1:A2*2');
   assert.equal(C.cellInfo(w, 'S', 'A1').formula, null);
 });
+
+test('recognizes the subset fixture and rejects other profiles with format 0.4', () => {
+  const subset = fs.readFileSync(path.join(__dirname, '../../conformance/cases/26_read_subset/input.sheet.md'), 'utf8');
+  const parsed = C.parse(subset);
+  assert.equal(parsed.version, '0.4');
+  assert.equal(parsed.profile, 'subset');
+  assert.ok(parsed.sheets.length);
+  for (const header of ['', 'profile: compact', 'profile: full']) {
+    assert.throws(() => C.parse(subset.replace('profile: subset', header)), /requires profile: subset/);
+  }
+  assert.throws(() => C.parse(subset.replace('cellprose: 0.4', 'cellprose: 0.5')), /Unsupported Cellprose version/);
+  assert.equal(C.parse(subset.replace('cellprose: 0.4', 'cellprose: 0.3')).profile, 'subset');
+});
+
+test('reads the JS writer full and compact versions', () => {
+  const { dumpsWorkbook, fromJson } = require('../../js/src');
+  const fixture = require('../../conformance/cases/06_compact/workbook.json');
+  const parsed = C.parse(dumpsWorkbook(fromJson(fixture), { maxRows: 6 }).text);
+  assert.equal(parsed.version, '0.3');
+  assert.equal(parsed.profile, 'compact');
+  const full = C.parse(dumpsWorkbook(fromJson(fixture)).text);
+  assert.equal(full.version, '0.3');
+  assert.equal(full.profile, 'full');
+});

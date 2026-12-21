@@ -63,6 +63,10 @@ operation above except `need`, at most 50 a call) and returns the results, with 
 - Values are the ones stored in the file. A file saved without cached values is recalculated with LibreOffice when
   `soffice` is on the path, and `whatif` always needs it.
 - The store is a pickle cache in your user directory. Do not point `CELLPROSE_CACHE` at a folder other people can write.
+- Explicit calculation, typed-cell, and query ranges use a one-million-cell operation budget. A calculation with
+  multiple ranges shares that budget across them. Narrow the requested ranges if the operation refuses.
+- Dependency tracing keeps large ranges as rectangles. The reverse index expands at most 250,000 cell-reference
+  entries across the workbook and represents remaining ranges as rectangles too.
 - Operations do not cover pivot tables, charts, conditional formatting, `INDIRECT` or `OFFSET` resolution.
 
 ## Evidence

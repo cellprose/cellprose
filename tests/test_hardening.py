@@ -185,3 +185,9 @@ def test_merged_area_of_a_whole_file_is_bounded():
 def test_normal_merge_still_loads():
     wb = reader.load(HEAD + "```merges\nA1:B2\n```\n")
     assert wb.sheets[0].merges == ["A1:B2"]
+
+
+@pytest.mark.parametrize("rng, message", [("A3:A1", "reversed"), ("A0:B1", "outside the worksheet")])
+def test_invalid_merge_bounds_are_rejected(rng, message):
+    with pytest.raises(reader.ParseError, match=message):
+        reader.load(HEAD + f"```merges\n{rng}\n```\n")
