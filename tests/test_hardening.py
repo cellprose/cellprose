@@ -168,3 +168,20 @@ def test_huge_array_range_is_not_enumerated(tmp_path):
     p = tmp_path / "arr.xlsx"
     wb.save(p)
     assert "A1:XFD1048576 = 1" in dumps(p, recalc="never")
+
+
+@pytest.mark.parametrize("rng", ["A1:XFD1048576", "A1:ZZ99999", "nonsense"])
+def test_huge_merge_range_is_rejected_before_it_reaches_openpyxl(rng):
+    with pytest.raises(reader.ParseError):
+        reader.load(HEAD + f"```merges\n{rng}\n```\n")
+
+
+def test_merged_area_of_a_whole_file_is_bounded():
+    lines = "\n".join(f"A{i * 1001 + 1}:XFD{i * 1001 + 1000}" for i in range(3))
+    with pytest.raises(reader.ParseError):
+        reader.load(HEAD + f"```merges\n{lines}\n```\n")
+
+
+def test_normal_merge_still_loads():
+    wb = reader.load(HEAD + "```merges\nA1:B2\n```\n")
+    assert wb.sheets[0].merges == ["A1:B2"]
