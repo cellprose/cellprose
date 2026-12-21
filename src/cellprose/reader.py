@@ -355,6 +355,22 @@ def _check_budget(wb: "Workbook", n: int) -> None:
         raise ParseError(f"file defines more than {MAX_CELLS} cells", n)
 
 
+def _range_area(rng: str, n: int) -> int:
+    """Number of cells a range names, checked against the worksheet limits without listing them."""
+    try:
+        c1, r1, c2, r2 = range_boundaries(rng)
+    except Exception:
+        raise ParseError(f"bad range {rng!r}", n) from None
+    if None in (c1, r1, c2, r2):
+        raise ParseError(f"bad range {rng!r}", n)
+    if r2 > MAX_ROW or c2 > MAX_COL:
+        raise ParseError(f"range {rng!r} is outside the worksheet", n)
+    area = (r2 - r1 + 1) * (c2 - c1 + 1)
+    if area > MAX_RANGE_CELLS:
+        raise ParseError(f"range {rng!r} covers more than {MAX_RANGE_CELLS} cells", n)
+    return area
+
+
 def _cells_in(rng: str, n: int):
     try:
         c1, r1, c2, r2 = range_boundaries(rng)
@@ -591,7 +607,16 @@ def _read_block(wb: Workbook, sheet: Sheet | None, kind: str, body, n: int) -> N
                        "yyyy-mm-dd hh:mm:ss" if isinstance(v, dt.datetime) else "General")
                 sheet.cells[(r, c)] = Cell(value=v, error=err, number_format=fmt)
     elif kind == "merges":
-        sheet.merges += [line.strip() for _, line in body if line.strip()]
+        # openpyxl builds one MergedCell per merged cell, so an unbounded range (A1:XFD1048576) exhausts memory
+        # on save. Bound it like every other range, and bound the merged area of the whole file.
+        for k, line in body:
+            if not line.strip():
+                continue
+            area = _range_area(line.strip(), k)
+            wb._merged_cells = getattr(wb, "_merged_cells", 0) + area
+            if wb._merged_cells > MAX_RANGE_CELLS:
+                raise ParseError(f"merged ranges cover more than {MAX_RANGE_CELLS} cells in total", k)
+            sheet.merges.append(line.strip())
     elif kind == "arrays":
         for k, line in body:
             if not line.strip():
