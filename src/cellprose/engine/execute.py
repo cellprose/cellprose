@@ -139,18 +139,24 @@ def calc(m: WorkbookModel, expr: str, used: set | None = None):
         k = f"__r{len(env)}"
         cells = _cells(m, ref, remaining)
         remaining -= len(cells)
-        if used is not None:
-            used.update(cells)
+        _require_known(m, cells)
         if len(cells) == 1 and ":" not in ref.split("!")[-1]:
-            _require_known(m, cells)
             v = m.values.get(cells[0])
             n = _num(v)
             if n is None:
                 raise OpError(f"{cells[0]} holds {v!r}, not a number")
             env[k] = n
+            if used is not None:
+                used.add(cells[0])
         else:
-            _require_known(m, cells)
-            env[k] = [n for n in (_num(m.values.get(c)) for c in cells) if n is not None]
+            numbers = []
+            for cell in cells:
+                n = _num(m.values.get(cell))
+                if n is not None:
+                    numbers.append(n)
+                    if used is not None:
+                        used.add(cell)
+            env[k] = numbers
         return k
     e = _ref_regex(m).sub(sub, e)
     e = e.replace("^", "**")

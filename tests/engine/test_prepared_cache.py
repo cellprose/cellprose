@@ -43,3 +43,20 @@ def test_entry_with_wrong_schema_or_digest_is_a_miss(tmp_path):
     f.write_bytes(b"truncated")
     assert not prepare(p, cache)[1]["hit"]
     assert prepare(p, cache)[1]["hit"]
+
+
+def test_v4_reverse_index_is_rebuilt(tmp_path, monkeypatch):
+    p, cache = tmp_path / "s.xlsx", tmp_path / "cache"
+    _book(p)
+    with monkeypatch.context() as v4:
+        v4.setattr(store, "CACHE_VERSION", 4)
+        old, _ = prepare(p, cache)
+    old.model._dependents = {}
+    old.model._big_refs = [(old.model.refs["Sheet!B1"][0], "Sheet!B1")]
+    (cache / f"v4-{old.sha256}.pkl").write_bytes(pickle.dumps(old))
+
+    fresh, meta = prepare(p, cache)
+    assert not meta["hit"]
+    assert fresh.model.dependents_index == {"Sheet!A1": {"Sheet!B1"}}
+    assert fresh.model._big_refs == []
+    assert prepare(p, cache)[1]["hit"]

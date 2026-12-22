@@ -135,7 +135,7 @@ def _check(q, result):
 
 
 _DIRECT_ERROR = "a direct answer is not accepted in strict mode; run an operation on the workbook (value, calc, query, ...)"
-_LITERAL_ERROR = "this operation read no workbook cell, so it is not evidence; strict mode needs an operation that reads the workbook"
+_LITERAL_ERROR = "this operation supplied no workbook evidence. Strict mode requires workbook evidence"
 
 
 def _source(op, used: set, out, err) -> str:

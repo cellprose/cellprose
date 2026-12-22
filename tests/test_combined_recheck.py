@@ -157,3 +157,54 @@ def test_index_budget_preserves_dependents_without_expanding_all_edges(tmp_path,
     idx = tools._dependents_index(wb)
     assert len(idx.small) == 3
     assert idx.get("Sheet!A4") == {"Sheet!B2"}
+
+
+@pytest.mark.parametrize("backend", ["engine", "tools"])
+def test_running_balance_keeps_single_cell_edges_in_direct_index(tmp_path, monkeypatch, backend):
+    from cellprose.engine import model
+
+    wb = openpyxl.Workbook()
+    last_row = 86_001
+    assert 3 * (last_row - 1) > max(model.MAX_INDEX_EDGES, tools.MAX_INDEX_EDGES)
+    for row in range(2, last_row + 1):
+        wb.active[f"C{row}"] = f"=C{row - 1}+A{row}-B{row}"
+
+    if backend == "engine":
+        source = tmp_path / "balance.xlsx"
+        wb.save(source)
+        m = model.load(source)
+        assert len(m.dependents_index) == 3 * (last_row - 1)
+        assert m._big_refs == []
+        reached = m.dependents("Sheet!C1", transitive=True)
+        assert len(reached) == last_row - 1
+        assert f"Sheet!C{last_row}" in reached
+    else:
+        # Supply the cached dimensions that the production workbook loader sets.
+        wb._cellprose_dims = {"Sheet": (last_row, 3)}
+        idx = tools._pair_index(wb)
+        assert len(idx.small) == 3 * (last_row - 1)
+        assert idx.big == []
+        monkeypatch.setattr(tools, "_load", lambda path: (wb, wb))
+        report = tools.trace("balance.xlsx", "Sheet!C1", dependents=True, transitive=True, compact=True)
+        assert report.splitlines()[1] == f"{last_row - 1} cells that depend on it: Sheet!C2:C{last_row}"
+
+
+def test_strict_ask_requires_numeric_evidence_for_calculations(tmp_path):
+    source = workbook(tmp_path / "blank-and-zero.xlsx", value=0)
+    ops = {
+        "q1": {"op": "calc", "expr": "99+SUM(Sheet!B1:B2)"},
+        "q2": {"op": "calc", "expr": "99+SUM(Sheet!A2:A3)"},
+    }
+
+    def complete(_, prompt):
+        return SimpleNamespace(text=json.dumps(ops))
+
+    questions = ["Blank-only calculated total?", "Total including the stored zero?"]
+    result = ask(source, questions, complete, cache_root=tmp_path / "cache")
+    assert result.answers == {"q1": 99, "q2": 99}
+    assert result.sources == {"q1": "literal", "q2": "computed"}
+    assert {step["q"]: step["evidence"] for step in result.trace} == {"q1": [], "q2": ["Sheet!A2"]}
+
+    strict = ask(source, questions, complete, cache_root=tmp_path / "cache", strict=True)
+    assert strict.answers == {"q2": 99}
+    assert strict.sources == {"q2": "computed"}

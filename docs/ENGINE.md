@@ -65,8 +65,10 @@ operation above except `need`, at most 50 a call) and returns the results, with 
 - The store is a pickle cache in your user directory. Do not point `CELLPROSE_CACHE` at a folder other people can write.
 - Explicit calculation, typed-cell, and query ranges use a one-million-cell operation budget. A calculation with
   multiple ranges shares that budget across them. Narrow the requested ranges if the operation refuses.
-- Dependency tracing keeps large ranges as rectangles. The reverse index expands at most 250,000 cell-reference
-  entries across the workbook and represents remaining ranges as rectangles too.
+- Dependency tracing indexes single-cell references directly. It expands at most 250,000 additional entries from
+  multi-cell ranges across the workbook and represents the remaining ranges as rectangles.
+- Strict-mode calculations require at least one numeric workbook input. Blank cells skipped by aggregates supply no
+  evidence, while a stored zero counts as a numeric input.
 - Operations do not cover pivot tables, charts, conditional formatting, `INDIRECT` or `OFFSET` resolution.
 
 ## Evidence

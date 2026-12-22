@@ -30,7 +30,7 @@ from .writer import Options, detect_regions, dumps_workbook, fmt_value, is_formu
 OUTLINE_ROWS = 6          # rows kept per region in the outline (head + tail), before the rest is elided
 MAX_HITS = 30
 MAX_EXPAND = 50_000       # cells a single range reference may expand to when tracing (whole-column refs are clipped)
-MAX_INDEX_EDGES = 250_000  # larger indexes keep remaining references as rectangles
+MAX_INDEX_EDGES = 250_000  # total budget for expanding multi-cell ranges
 
 
 _PAIRS: dict = {}      # content digest -> (fwb, vwb); at most 4, oldest dropped
@@ -303,12 +303,14 @@ def _dependents_index(fwb):
                 for ref in _refs(fwb, ws.title, cell.value):
                     sh, c1, r1, c2, r2 = ref
                     size = (c2 - c1 + 1) * (r2 - r1 + 1)
-                    if size > min(MAX_EXPAND, remaining):
-                        idx.big.append((sh, c1, r1, c2, r2, me))
-                    else:
+                    # Keep single-cell edges directly indexed even when the range budget is exhausted.
+                    if size > 1:
+                        if size > min(MAX_EXPAND, remaining):
+                            idx.big.append((sh, c1, r1, c2, r2, me))
+                            continue
                         remaining -= size
-                        for p in _cells(fwb, [ref]):
-                            idx.small[p].add(me)
+                    for p in _cells(fwb, [ref]):
+                        idx.small[p].add(me)
     return idx
 
 

@@ -26,7 +26,7 @@ from ..reader import MAX_COL, MAX_ROW
 from ..writer import is_array_anchor, is_formula_cell, is_table_cell, load_pair
 
 MAX_EXPAND = 50_000          # cells one reference may expand to (as in cellprose.tools)
-MAX_INDEX_EDGES = 250_000  # larger indexes keep remaining references as rectangles
+MAX_INDEX_EDGES = 250_000  # total budget for expanding multi-cell ranges
 CELL_RE = re.compile(r"^\$?([A-Z]{1,3})\$?(\d+)$")
 VOLATILE = re.compile(r"\b(RAND|RANDBETWEEN|NOW|TODAY|OFFSET|INDIRECT|CELL|INFO)\s*\(", re.I)
 
@@ -170,10 +170,13 @@ class WorkbookModel:
             remaining = MAX_INDEX_EDGES
             for f, refs in self.refs.items():
                 for ref in refs:
-                    if ref.size > min(MAX_EXPAND, remaining):
-                        big.append((ref, f))      # kept as rectangles: tested by membership, never expanded
-                        continue
-                    remaining -= ref.size
+                    size = ref.size
+                    # Keep single-cell edges directly indexed even when the range budget is exhausted.
+                    if size > 1:
+                        if size > min(MAX_EXPAND, remaining):
+                            big.append((ref, f))
+                            continue
+                        remaining -= size
                     for p in ref.cells():
                         idx[p].add(f)
             self._dependents = dict(idx)
