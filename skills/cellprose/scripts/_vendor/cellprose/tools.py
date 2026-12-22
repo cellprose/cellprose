@@ -25,7 +25,7 @@ from openpyxl.utils import get_column_letter as L
 from openpyxl.utils import range_boundaries
 
 from .reader import MAX_COL, MAX_ROW
-from .writer import Options, detect_regions, dumps_workbook, fmt_value, is_formula_cell, load_pair, quote_sheet
+from .writer import Options, detect_regions, dumps_workbook, fmt_value, is_array_anchor, is_formula_cell, load_pair, quote_sheet
 
 OUTLINE_ROWS = 6          # rows kept per region in the outline (head + tail), before the rest is elided
 MAX_HITS = 30
@@ -67,8 +67,18 @@ def _load(path):
     return _pair(p.name, _digest(data), data)
 
 
+def _title(name: str) -> str:
+    """The sheet title a written name stands for: `'O''Brien'` (Excel) or `"A#1"` (Cellprose) without its quotes."""
+    name = name.strip()
+    if len(name) > 1 and name[0] == name[-1] == '"':
+        return name[1:-1]
+    if len(name) > 1 and name[0] == name[-1] == "'":
+        return name[1:-1].replace("''", "'")
+    return name.strip("'")
+
+
 def _sheet(fwb, name: str):
-    name = name.strip().strip("'")
+    name = _title(name)
     for ws in fwb.worksheets:
         if ws.title == name or ws.title.lower() == name.lower():
             return ws
@@ -273,23 +283,73 @@ def _cells(fwb, refs):
                 yield f"{quote_sheet(sh)}!{L(c)}{r}"
 
 
+class RectIndex:
+    """Rectangles on sheets, looked up by the cell they contain, without scanning them all.
+
+    A rectangle is filed under the grid of power-of-two blocks just large enough for it, so it touches at most four
+    blocks (two per axis). A lookup reads one block in each grid size in use. Every rectangle in that block has
+    about the block's size, so few of the ones tested miss the cell. Also used by engine/model.py."""
+
+    def __init__(self):
+        self._grids: dict = {}              # sheet -> {(row bits, column bits): {(block row, block column): [...]}}
+
+    def add(self, sheet: str, c1: int, r1: int, c2: int, r2: int, item) -> None:
+        rb, cb = (r2 - r1).bit_length(), (c2 - c1).bit_length()
+        blocks = self._grids.setdefault(sheet, {}).setdefault((rb, cb), {})
+        for br in {r1 >> rb, r2 >> rb}:
+            for bc in {c1 >> cb, c2 >> cb}:
+                blocks.setdefault((br, bc), []).append((c1, r1, c2, r2, item))
+
+    def at(self, sheet: str, r: int, c: int):
+        """The item of every rectangle that contains the cell."""
+        for (rb, cb), blocks in self._grids.get(sheet, {}).items():
+            for c1, r1, c2, r2, item in blocks.get((r >> rb, c >> cb), ()):
+                if r1 <= r <= r2 and c1 <= c <= c2:
+                    yield item
+
+
+def _array_map(fwb) -> tuple[dict, dict]:
+    """(anchor address -> the other cells of its array, cell address -> (anchor address, sheet, formula)) for every
+    array formula. Only the anchor holds the formula, but every cell of the array is computed by it."""
+    hit = getattr(fwb, "_cellprose_arrays", None)
+    if hit is not None:
+        return hit
+    others, owner = {}, {}
+    for ws in fwb.worksheets:
+        q = quote_sheet(ws.title)
+        for (r, c), cell in sorted(ws._cells.items()):
+            if not is_array_anchor(cell):
+                continue
+            me = f"{q}!{L(c)}{r}"
+            text = cell.value.text or ""
+            ref = [(ws.title, *range_boundaries(cell.value.ref or cell.coordinate))]
+            others[me] = [a for a in _cells(fwb, ref) if a != me]
+            for a in (me, *others[me]):
+                owner[a] = (me, ws.title, text if text.startswith("=") else f"={text}")
+    fwb._cellprose_arrays = others, owner
+    return others, owner
+
+
 class _DependentsIndex:
-    """cell -> formulas reading it. References past MAX_EXPAND are kept as rectangles and tested by membership, so a
-    blank cell inside a huge range has the same dependents however many other lookups came first."""
+    """cell -> formulas reading it. Ranges past MAX_EXPAND or the edge budget are kept as rectangles and found by
+    position, so a blank cell inside a huge range has the same dependents however many other lookups came first."""
 
     def __init__(self):
         self.small = defaultdict(set)
         self.big = []                       # (sheet, c1, r1, c2, r2, formula address)
+        self.rects = RectIndex()            # the same rectangles, by position; sheets named as in addresses
+
+    def add_big(self, sheet: str, c1: int, r1: int, c2: int, r2: int, me: str) -> None:
+        self.big.append((sheet, c1, r1, c2, r2, me))
+        self.rects.add(quote_sheet(sheet), c1, r1, c2, r2, me)
 
     def get(self, ref: str, default=()):
         out = set(self.small.get(ref, ()))
         if self.big:
             from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
             sh, coord = ref.rsplit("!", 1)
-            sh = sh.strip("'")
             col, row = coordinate_from_string(coord)
-            c = column_index_from_string(col)
-            out.update(f for (s, c1, r1, c2, r2, f) in self.big if s == sh and r1 <= row <= r2 and c1 <= c <= c2)
+            out.update(self.rects.at(sh, row, column_index_from_string(col)))
         return out or default
 
 
@@ -298,15 +358,16 @@ def _dependents_index(fwb):
     remaining = MAX_INDEX_EDGES
     for ws in fwb.worksheets:
         for (r, c), cell in sorted(ws._cells.items()):      # existing cells only: iter_rows would create the whole grid
-            if is_formula_cell(cell):
-                me = f"{quote_sheet(ws.title)}!{cell.coordinate}"
-                for ref in _refs(fwb, ws.title, cell.value):
+            me = f"{quote_sheet(ws.title)}!{cell.coordinate}"
+            formula = cell.value if is_formula_cell(cell) else _array_map(fwb)[1][me][2] if is_array_anchor(cell) else None
+            if formula:
+                for ref in _refs(fwb, ws.title, formula):
                     sh, c1, r1, c2, r2 = ref
                     size = (c2 - c1 + 1) * (r2 - r1 + 1)
                     # Keep single-cell edges directly indexed even when the range budget is exhausted.
                     if size > 1:
                         if size > min(MAX_EXPAND, remaining):
-                            idx.big.append((sh, c1, r1, c2, r2, me))
+                            idx.add_big(sh, c1, r1, c2, r2, me)
                             continue
                         remaining -= size
                     for p in _cells(fwb, [ref]):
@@ -318,12 +379,13 @@ def _order(fwb, ref):
     from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
     sh, coord = ref.rsplit("!", 1)
     col, row = coordinate_from_string(coord)
-    return fwb.sheetnames.index(sh.strip("'")) if sh.strip("'") in fwb.sheetnames else 0, row, column_index_from_string(col)
+    sh = _title(sh)
+    return fwb.sheetnames.index(sh) if sh in fwb.sheetnames else 0, row, column_index_from_string(col)
 
 
 def _value(fwb, vwb, ref):
     sh, coord = ref.rsplit("!", 1)
-    sh = sh.strip("'")
+    sh = _title(sh)
     from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
     col, row = coordinate_from_string(coord)
     key = (row, column_index_from_string(col))
@@ -334,6 +396,10 @@ def _value(fwb, vwb, ref):
     if is_formula_cell(fc):
         v = vc.value if vc is not None else None
         return f"= {fc.value[1:]}  # {'?' if v is None else fmt_value(v, computed=True)}"
+    if is_array_anchor(fc):
+        v = vc.value if vc is not None else None
+        text = (fc.value.text or "").removeprefix("=")
+        return f"= {text}  # {'?' if v is None else fmt_value(v, computed=True)} (array {fc.value.ref})"
     return ": " + ("(empty)" if fc.value is None else fmt_value(fc.value))
 
 
@@ -347,7 +413,7 @@ def compress(fwb, cells) -> list[str]:
         col, row = coordinate_from_string(coord)
         by_sheet[sh].append((column_index_from_string(col), row))
     out = []
-    for sh in sorted(by_sheet, key=lambda x: fwb.sheetnames.index(x.strip("'")) if x.strip("'") in fwb.sheetnames else 0):
+    for sh in sorted(by_sheet, key=lambda x: fwb.sheetnames.index(_title(x)) if _title(x) in fwb.sheetnames else 0):
         runs = []                                   # (col, r1, r2)
         for c, r in sorted(by_sheet[sh]):
             if runs and runs[-1][0] == c and runs[-1][2] == r - 1:
@@ -383,20 +449,24 @@ def trace(path, ref: str, dependents: bool = False, transitive: bool = False, li
     head = f"{me}{_value(fwb, vwb, me)}"
     if not dependents:
         fc = _peek(fwb, sheet, coord)
-        if fc is None or not is_formula_cell(fc):
+        formula = fc.value if fc is not None and is_formula_cell(fc) else _array_map(fwb)[1].get(me, (None,) * 3)[2]
+        if formula is None:
             return head + "\n(not a formula: no precedents)"
-        cells = sorted(set(_cells(fwb, _refs(fwb, sheet, fc.value))), key=lambda x: _order(fwb, x))
+        cells = sorted(set(_cells(fwb, _refs(fwb, sheet, formula))), key=lambda x: _order(fwb, x))
         title = f"{len(cells)} direct precedents"
     else:
         idx = _pair_index(fwb)
+        arrays = _array_map(fwb)[0]
         seen, todo = set(), [me]
         while todo:
             cur = todo.pop()
             for d in idx.get(cur, ()):
                 if d not in seen:
-                    seen.add(d)
+                    reached = [d, *arrays.get(d, ())]       # an array formula computes every cell of its array
+                    seen.update(reached)
                     if transitive:
-                        todo.append(d)
+                        todo.extend(reached)
+        seen.discard(me)
         cells = sorted(seen, key=lambda x: _order(fwb, x))
         title = f"{len(cells)} {'cells that depend on it' if transitive else 'direct dependents'}"
     if compact:                 # addresses only, merged into ranges; read values with read_range

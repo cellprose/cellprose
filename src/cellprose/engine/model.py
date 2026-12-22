@@ -10,6 +10,7 @@ engine says about a cell is what the Cellprose text shows for it.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import re
 import sys
 import time
@@ -23,6 +24,7 @@ from openpyxl.utils import range_boundaries
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
 
 from ..reader import MAX_COL, MAX_ROW
+from ..tools import RectIndex
 from ..writer import is_array_anchor, is_formula_cell, is_table_cell, load_pair
 
 MAX_EXPAND = 50_000          # cells one reference may expand to (as in cellprose.tools)
@@ -94,17 +96,24 @@ class WorkbookModel:
     known_empty: set = field(default_factory=set)         # formula cells whose cached result is the empty string
     errors: dict = field(default_factory=dict)            # cell -> Excel error text ("#DIV/0!") cached or typed there
     array_owners: set = field(default_factory=set)       # array / data-table formula anchors (not in `formulas`)
+    # An array formula is written once, in its anchor, and computes every cell of its range:
+    array_refs: dict = field(default_factory=dict)        # anchor -> references its formula reads
+    array_cells: dict = field(default_factory=dict)       # anchor -> the other cells of its array
+    array_members: dict = field(default_factory=dict)     # those other cells -> their anchor
+    _big_index: RectIndex = field(default_factory=RectIndex)     # `_big_refs`, found by position
     _r1c1: dict[str, str] | None = None
 
     # ------------------------------------------------------------------ basic queries
     def is_formula(self, a: str) -> bool:
-        return a in self.formulas or a in self.array_owners
+        return a in self.formulas or a in self.array_owners or a in self.array_members
 
     def unknown(self, a: str) -> str | None:
         """Why the value of `a` cannot be used in a calculation, or None when it is usable (a number, text, a cached
         empty string, or a true blank). "uncached": a formula that was never calculated; "error": a cached Excel error."""
         if a in self.errors:
             return f"holds the Excel error {self.errors[a]}"
+        if a in self.array_members and self.values.get(a) is None:
+            a = self.array_members[a]             # an empty array cell is unknown only if its formula was never calculated
         if self.is_formula(a) and self.values.get(a) is None and a not in self.known_empty:
             return "is a formula with no cached value"
         return None
@@ -145,7 +154,7 @@ class WorkbookModel:
         """Cells a formula reads. A range of up to MAX_EXPAND cells is expanded; a larger one yields its non-empty
         cells only (found by scanning the sparse model), so the answer never silently drops at a size limit."""
         out = set()
-        for ref in self.refs.get(a, ()):
+        for ref in self.refs.get(a) or self.array_refs.get(self.array_members.get(a, a), ()):
             if ref.size <= MAX_EXPAND:
                 out.update(ref.cells())
             else:
@@ -168,51 +177,64 @@ class WorkbookModel:
             idx: dict[str, set[str]] = defaultdict(set)
             big: list[tuple[Ref, str]] = []
             remaining = MAX_INDEX_EDGES
-            for f, refs in self.refs.items():
+            rects = RectIndex()
+            for f, refs in itertools.chain(self.refs.items(), self.array_refs.items()):
                 for ref in refs:
                     size = ref.size
                     # Keep single-cell edges directly indexed even when the range budget is exhausted.
                     if size > 1:
                         if size > min(MAX_EXPAND, remaining):
-                            big.append((ref, f))
+                            big.append((ref, f))      # kept as a rectangle: found by position, never expanded
+                            rects.add(ref.sheet, ref.c1, ref.r1, ref.c2, ref.r2, f)
                             continue
                         remaining -= size
                     for p in ref.cells():
                         idx[p].add(f)
             self._dependents = dict(idx)
             self._big_refs = big
+            self._big_index = rects
         return self._dependents
 
     def _direct_dependents(self, a: str) -> set[str]:
+        """Formula cells that read `a`; an array formula is given by its anchor alone."""
         out = set(self.dependents_index.get(a, ()))
         if self._big_refs:
             sh, r, c = parse_addr(a)
-            out.update(f for ref, f in self._big_refs if ref.contains(sh, r, c))
+            out.update(self._big_index.at(sh, r, c))
         return out
 
+    def is_read(self, a: str) -> bool:
+        """True when some formula reads `a`."""
+        return bool(self._direct_dependents(a))
+
     def dependents(self, a: str, transitive: bool = False) -> set[str]:
-        idx = self.dependents_index
         seen: set[str] = set()
         todo = [a]
         while todo:
             cur = todo.pop()
             for d in self._direct_dependents(cur):
                 if d not in seen:
-                    seen.add(d)
+                    reached = [d, *self.array_cells.get(d, ())]
+                    seen.update(reached)
                     if transitive:
-                        todo.append(d)
+                        todo.extend(reached)
         seen.discard(a)
         return seen
 
     def transitive_precedents(self, a: str, limit: int = 100_000) -> set[str]:
         seen: set[str] = set()
+        read: set[str] = set()                    # formulas already followed: the cells of an array share one
         todo = [a]
         while todo and len(seen) < limit:
             cur = todo.pop()
+            cur = self.array_members.get(cur, cur)
+            if cur in read:
+                continue
+            read.add(cur)
             for p in self.precedents(cur):
                 if p not in seen:
                     seen.add(p)
-                    if p in self.formulas:
+                    if self.is_formula(p):
                         todo.append(p)
         seen.discard(a)
         return seen
@@ -246,7 +268,7 @@ class WorkbookModel:
     # ------------------------------------------------------------------ summary
     def stats(self) -> dict:
         return {"sheets": len(self.sheets), "cells": len(self.values), "formulas": len(self.formulas),
-                "typed_numbers": sum(1 for a, v in self.values.items() if a not in self.formulas and is_num(v)),
+                "typed_numbers": sum(1 for a in self.values if self.is_typed_number(a)),
                 "build_seconds": round(self.build_seconds, 3)}
 
 
@@ -356,7 +378,7 @@ def load(path: str | Path) -> WorkbookModel:
     for ws in fwb.worksheets:                                 # a sheet-scoped name is visible only on its own sheet, and wins there
         local_names[ws.title] = {n.lower(): d.attr_text for n, d in ws.defined_names.items() if d.attr_text}
     values, formulas, fmts, dims, state = {}, {}, {}, {}, {}
-    errors, owners = {}, set()
+    errors, owners, arrays = {}, set(), {}
     known_empty = {f"{sh}!{co}" for sh, co in getattr(vwb, "_cellprose_empty", ())}
     for fws in fwb.worksheets:
         vws = vwb[fws.title]
@@ -373,6 +395,8 @@ def load(path: str | Path) -> WorkbookModel:
                 elif is_array_anchor(c) or is_table_cell(c):
                     values[a] = vws[c.coordinate].value
                     owners.add(a)
+                    if is_array_anchor(c):
+                        arrays[a] = ((c.value.text or "").removeprefix("="), c.value.ref or c.coordinate)
                 else:
                     values[a] = c.value
                 if a in known_empty and values[a] is None:
@@ -388,6 +412,12 @@ def load(path: str | Path) -> WorkbookModel:
     m = WorkbookModel(path=path, sheets=sheets, values=values, formulas=formulas, refs=refs, dims=dims, names=names,
                       number_formats=fmts, sheet_state=state, local_names=local_names, known_empty=known_empty & (set(formulas) | owners),
                       errors=errors, array_owners=owners)
+    for a, (f, rng) in arrays.items():
+        host = a.rsplit("!", 1)[0]
+        m.array_refs[a] = _formula_refs(f, host, names, dims, sheets, local_names.get(host))
+        whole = Ref(host, *range_boundaries(rng), rng)
+        m.array_cells[a] = [p for p in (whole.cells() if whole.size <= MAX_EXPAND else m._populated_in(whole)) if p != a]
+        m.array_members.update((p, a) for p in m.array_cells[a])
     m.sha256 = file_sha256(path)
     m.build_seconds = time.perf_counter() - t0
     return m

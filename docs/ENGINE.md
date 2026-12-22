@@ -66,7 +66,9 @@ operation above except `need`, at most 50 a call) and returns the results, with 
 - Explicit calculation, typed-cell, and query ranges use a one-million-cell operation budget. A calculation with
   multiple ranges shares that budget across them. Narrow the requested ranges if the operation refuses.
 - Dependency tracing indexes single-cell references directly. It expands at most 250,000 additional entries from
-  multi-cell ranges across the workbook and represents the remaining ranges as rectangles.
+  multi-cell ranges across the workbook and keeps the remaining ranges as rectangles, which it finds by position.
+- Tracing follows array formulas: every cell of the array counts as computed by the formula in its first cell. It does
+  not follow Excel data tables (`{=TABLE(...)}`).
 - Strict-mode calculations require at least one numeric workbook input. Blank cells skipped by aggregates supply no
   evidence, while a stored zero counts as a numeric input.
 - Operations do not cover pivot tables, charts, conditional formatting, `INDIRECT` or `OFFSET` resolution.

@@ -40,9 +40,9 @@ class Prepared:
     cache_version: int = 0
 
 
-CACHE_VERSION = 5
-"""Bumped when the cached representation changes. Version 5 rebuilds reverse indexes so single-cell dependencies
-stay directly indexed. The version is part of the cache file name, so old entries are skipped and rebuilt."""
+CACHE_VERSION = 6
+"""Bumped when the cached representation changes. Version 6 finds large ranges by position and follows array
+formulas. The version is part of the cache file name, so old entries are skipped and rebuilt."""
 
 
 def _sha_bytes(data: bytes) -> str:
