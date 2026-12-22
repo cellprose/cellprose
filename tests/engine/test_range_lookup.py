@@ -1,12 +1,15 @@
 """Dependents of cells read through ranges that the edge budget leaves unexpanded, and through array formulas."""
+import json
 import random
+import zipfile
+from types import SimpleNamespace
 
 import openpyxl
 import pytest
 from openpyxl.worksheet.formula import ArrayFormula
 
 from cellprose import tools
-from cellprose.engine import execute, lint, model, run_operation
+from cellprose.engine import ask, execute, lint, model, run_operation
 
 
 def _save(tmp_path, wb, name="book.xlsx"):
@@ -30,48 +33,65 @@ def test_rect_index_agrees_with_a_full_scan():
                 assert sorted(index.at(sheet, r, c)) == want       # each rectangle once, none missed
 
 
-def test_a_lookup_tests_only_nearby_rectangles():
-    index = tools.RectIndex()
-    for r in range(1, 50_001):
-        index.add("S", 1, r, 4, r, r)
-    index.add("S", 1, 1, 2, 60_000, "tall")
-    blocks = [b.get((25_000 >> rb, 2 >> cb), ()) for (rb, cb), b in index._grids["S"].items()]
-    assert sum(map(len, blocks)) <= 2                              # not 50,001
-    assert set(index.at("S", 25_000, 2)) == {25_000, "tall"}
+def _count_reads(monkeypatch):
+    """Count the entries that lookups read, matching or not."""
+    read = [0]
+    lookup = tools.RectIndex.at
+
+    def counted(self, *args):
+        for item in lookup(self, *args):
+            read[0] += 1
+            yield item
+    monkeypatch.setattr(tools.RectIndex, "at", counted)
+    return read
+
+
+def test_every_rectangle_filed_under_a_block_covers_the_whole_block():
+    """So a lookup never reads a rectangle that misses the cell, however crowded the neighbourhood is."""
+    rng = random.Random(3)
+    index, rects = tools.RectIndex(), {}
+    for i in range(300):
+        c1, r1 = rng.randint(1, 20), rng.randint(1, 200)
+        rects[i] = (c1, r1, c1 + rng.randint(0, 20), r1 + rng.randint(0, 200))
+        index.add("S", *rects[i], i)
+    _, blocks = index._sheets["S"]
+    for (rb, br, cb, bc), strips in blocks.items():
+        for i in (i for strip in strips for items in strip for i in items):
+            c1, r1, c2, r2 = rects[i]
+            assert r1 <= (br << rb) + 1 and ((br + 1) << rb) <= r2 and c1 <= (bc << cb) + 1 and ((bc + 1) << cb) <= c2
+
+
+FILLED_DOWN = {
+    "row ranges": (86_001, "=E{p}+SUM(A{r}:D{r})"),
+    "growing ranges beside the column": (12_001, "=E{p}+SUM(F$1:I{r})"),
+    "growing ranges over the column itself": (12_001, "=SUM(E$1:E{p})"),
+    "sliding windows": (30_001, "=E{p}+SUM(F{r}:H{w})"),
+}
 
 
 @pytest.mark.parametrize("backend", ["engine", "tools"])
-def test_running_total_over_row_ranges_past_the_budget(tmp_path, monkeypatch, backend):
-    """E2 = E1+SUM(A2:D2), filled down: small ranges, more of them than the edge budget holds."""
-    last = 86_001
-    tested = [0]
-    lookup = tools.RectIndex.at
-
-    def counted(self, sheet, r, c):
-        tested[0] += sum(len(b.get((r >> rb, c >> cb), ())) for (rb, cb), b in self._grids.get(sheet, {}).items())
-        return lookup(self, sheet, r, c)
+@pytest.mark.parametrize("shape", FILLED_DOWN)
+def test_tracing_a_long_column_past_the_budget(tmp_path, monkeypatch, backend, shape):
+    last, formula = FILLED_DOWN[shape]
     wb = openpyxl.Workbook()
     ws = wb.active
     for r in range(2, last + 1):
-        ws[f"E{r}"] = f"=E{r - 1}+SUM(A{r}:D{r})"
+        ws[f"E{r}"] = formula.format(r=r, p=r - 1, w=r + 499)
     if backend == "engine":
         m = model.load(_save(tmp_path, wb))
         m.dependents_index
-        monkeypatch.setattr(tools.RectIndex, "at", counted)
-        assert len(m._big_refs) > 20_000
+        ranges, read = len(m._big_refs), _count_reads(monkeypatch)
         reached = m.dependents("Sheet!E1", transitive=True)
         assert len(reached) == last - 1 and f"Sheet!E{last}" in reached
-        assert m.dependents(f"Sheet!B{last}") == {f"Sheet!E{last}"}
     else:
-        wb._cellprose_dims = {"Sheet": (last, 5)}
+        wb._cellprose_dims = {"Sheet": (last, 9)}
         idx = tools._pair_index(wb)
-        monkeypatch.setattr(tools.RectIndex, "at", counted)
-        assert len(idx.big) > 20_000
+        ranges, read = len(idx.big), _count_reads(monkeypatch)
         monkeypatch.setattr(tools, "_load", lambda path: (wb, wb))
         report = tools.trace("b.xlsx", "Sheet!E1", dependents=True, transitive=True, compact=True)
         assert report.splitlines()[1] == f"{last - 1} cells that depend on it: Sheet!E2:E{last}"
-        assert idx.get(f"Sheet!B{last}") == {f"Sheet!E{last}"}
-    assert tested[0] <= 4 * last                                   # work grows with the cells reached, not cells x ranges
+    assert ranges > 10_000
+    assert read[0] <= 32 * ranges                 # grows with the ranges, not with cells x ranges
 
 
 def test_inputs_read_only_through_unexpanded_ranges_are_not_unused(tmp_path, monkeypatch):
@@ -126,6 +146,95 @@ def test_a_whole_sheet_array_is_not_enumerated(tmp_path):
     p = _save(tmp_path, wb)
     assert model.load(p).array_cells == {"Sheet!A1": ["Sheet!B1"]}
     assert "not a formula" not in tools.trace(p, "Sheet!B1")
+    assert "not a formula" not in tools.trace(p, "Sheet!XFD1048576")       # a blank cell of the array
+    assert "(array result)  # ?" in tools.trace(p, "Sheet!XFD1048576")
+
+
+def _sparse_array_book(tmp_path, cached=()):
+    """B1:B50001 = A1*2 as one array, over the listing limit. Only `cached` cells of it are stored."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "S"
+    ws["A1"] = 7
+    ws["B1"] = ArrayFormula("B1:B50001", "=A1*2")
+    for cell, v in cached:
+        ws[cell] = v
+    ws["D1"] = "=B50001+1"
+    ws["D2"] = "=SUM(B49990:B50000)"
+    ws["D3"] = "=SUM(C1:C9)"
+    return _save(tmp_path, wb)
+
+
+def test_missing_results_of_a_large_array_are_reported_not_read_as_blanks(tmp_path):
+    p, cache = _sparse_array_book(tmp_path, [("B49999", 5), ("B50000", 5)]), tmp_path / "cache"
+    ops = {"q1": {"op": "calc", "expr": "99+SUM(S!B49998:B50001)"}, "q2": {"op": "calc", "expr": "99+SUM(S!B49999:B50000)"},
+           "q3": {"op": "value", "cell": "S!B50001"}}
+    for op in (ops["q1"], ops["q3"]):
+        with pytest.raises(ValueError, match="no cached value"):
+            run_operation(p, op, cache)
+    res = ask(p, [{"id": k, "q": k} for k in ops], lambda system, prompt: SimpleNamespace(text=json.dumps(ops)),
+              cache_root=cache, strict=True)
+    assert res.answers == {"q2": 109} and res.sources == {"q2": "computed"}
+
+
+@pytest.mark.parametrize("cached", [(), [("B2", 14)]])
+def test_tracing_through_missing_cells_of_a_large_array(tmp_path, cached):
+    p, cache = _sparse_array_book(tmp_path, cached), tmp_path / "cache"
+    m = model.load(p)
+    assert len(m.array_members) <= 2                               # the array is not listed cell by cell
+    for cell in ("S!D1", "S!D2", "S!B50001", "S!B40000"):
+        assert run_operation(p, {"op": "inputs", "cell": cell}, cache) == ["S!A1"]
+        assert "S!A1" in m.transitive_precedents(cell)
+    assert m.typed_inputs("S!D3") == set()
+    listed = {"S!B1", "S!B50001", "S!D1", "S!D2"} | {f"S!{c}" for c, _ in cached}
+    assert m.dependents("S!A1", transitive=True) == listed
+    assert m.dependents("S!B50001") == {"S!D1"}
+    assert f"{len(listed)} cells that depend on it" in tools.trace(p, "S!A1", True, True, compact=True)
+    assert "S!A1" in tools.trace(p, "S!B40000", compact=True).splitlines()[1]
+
+
+def test_a_blank_row_at_the_end_of_an_array_is_inside_the_sheet(tmp_path):
+    """B:B must reach the array's last cells even when the file does not store them."""
+    p = _sparse_array_book(tmp_path)
+    m = model.load(p)
+    assert m.dims["S"] == (50_001, 4)
+    with pytest.raises(ValueError, match="no cached value"):
+        run_operation(p, {"op": "calc", "expr": "SUM(S!B2:B9)"}, tmp_path / "cache")
+
+
+@pytest.mark.parametrize("ref", ["B1:B3", "B1:B60000"])
+def test_empty_text_in_an_array_is_known_but_a_missing_result_is_not(tmp_path, ref):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "S"
+    ws["B1"], ws["B3"] = ArrayFormula(ref, '=IF(A1:A3>0,1,"")'), 4
+    src, p = _save(tmp_path, wb, "raw.xlsx"), tmp_path / "book.xlsx"
+    with zipfile.ZipFile(src) as a, zipfile.ZipFile(p, "w") as b:
+        for n in a.namelist():
+            data = a.read(n)
+            if n == "xl/worksheets/sheet1.xml":
+                assert b'<row r="3">' in data
+                data = data.replace(b'<row r="3">', b'<row r="2"><c r="B2" t="str"><v></v></c></row><row r="3">')
+            b.writestr(n, data)
+    cache = tmp_path / "cache"
+    assert run_operation(p, {"op": "calc", "expr": "SUM(S!B2:B3)"}, cache) == 4
+    with pytest.raises(ValueError, match="no cached value"):
+        run_operation(p, {"op": "calc", "expr": "SUM(S!B1:B3)"}, cache)
+
+
+def test_many_arrays_share_one_listing_budget(tmp_path, monkeypatch):
+    monkeypatch.setattr(model, "MAX_INDEX_EDGES", 100)
+    monkeypatch.setattr(tools, "MAX_INDEX_EDGES", 100)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["A1"] = 1
+    for c in range(2, 12):
+        a = ws.cell(row=1, column=c).coordinate
+        ws[a] = ArrayFormula(f"{a}:{a[0]}40", f"={chr(ord(a[0]) - 1)}1:{chr(ord(a[0]) - 1)}40+1")
+    m = model.load(_save(tmp_path, wb))
+    assert len(m.array_members) == 2 * 39
+    assert m.typed_inputs("Sheet!K40") == {"Sheet!A1"}
+    assert "Sheet!K1" in m.dependents("Sheet!A1", transitive=True)
 
 
 @pytest.mark.parametrize("budget", [250_000, 0])
@@ -177,7 +286,7 @@ def test_inputs_visit_overlapping_ranges_once(tmp_path, monkeypatch):
     assert made[0] <= 2 * last                  # one visit per cell; the ranges add up to 4.5 million
 
 
-def test_inputs_agree_with_the_plain_walk_on_random_workbooks(tmp_path):
+def test_rectangles_agree_with_the_plain_walk_on_random_workbooks(tmp_path, monkeypatch):
     rng = random.Random(11)
     for n in range(12):
         wb = openpyxl.Workbook()
@@ -196,6 +305,24 @@ def test_inputs_agree_with_the_plain_walk_on_random_workbooks(tmp_path):
                         ws[f"{c}{r}"] = f"=SUM({rng.choice(('', 'Two!'))}{x}{i}:{y}{j})+{rng.choice('ABCDEF')}{rng.randint(1, 26)}"
             ws["H1"] = ArrayFormula("H1:H4", f"=A{rng.randint(1, 9)}:A{rng.randint(10, 24)}")
             ws["I1"] = "=H3+SUM(B:B)"
-        m = model.load(_save(tmp_path, wb, f"{n}.xlsx"))
-        for a in [*m.formulas, *m.array_owners, *m.array_members]:
-            assert m.typed_inputs(a) == {p for p in m.transitive_precedents(a) if m.is_typed_number(p)}, a
+        p = _save(tmp_path, wb, f"{n}.xlsx")
+        m = model.load(p)
+        with monkeypatch.context() as tight:              # the same workbook with every range and array kept as a rectangle
+            for mod in (model, tools):
+                tight.setattr(mod, "MAX_EXPAND", 1)
+                tight.setattr(mod, "MAX_INDEX_EDGES", 0)
+            t = model.load(p)
+            t.dependents_index
+            assert m.array_members and t.large_arrays and not m.large_arrays
+            for a in [*m.formulas, *m.array_owners, *m.array_members]:
+                want = {x for x in m.transitive_precedents(a) if m.is_typed_number(x)}
+                assert m.typed_inputs(a) == want and t.typed_inputs(a) == want, a
+            tools._PAIRS.clear()
+            holds_formula = {*m.formulas, *m.array_owners}
+            for a in ("Sheet!A3", "Sheet!H1", "Two!H3", "Two!D7", *list(m.formulas)[:10]):
+                for deep in (False, True):
+                    want = m.dependents(a, deep) & holds_formula
+                    assert t.dependents(a, deep) & holds_formula == want, (a, deep)
+                    shown = tools.trace(p, a, True, deep, limit=10_000).splitlines()[2:]
+                    assert {x.split("= ")[0].split(": ")[0] for x in shown} & holds_formula == want, (a, deep)
+            tools._PAIRS.clear()

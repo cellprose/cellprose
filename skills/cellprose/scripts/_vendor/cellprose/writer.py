@@ -407,7 +407,8 @@ def validation_lines(ws) -> list[str]:
 
 
 def _empty_string_results(path: str) -> set[tuple[str, str]]:
-    """(sheet title, A1 address) of formula cells whose cached result is the empty string.
+    """(sheet title, A1 address) of cells whose cached formula result is the empty string: formula cells, and the other
+    cells of an array formula, which hold a result but no formula.
 
     openpyxl reads such a cached value (`t="str"` with an empty `<v>`) as None, the same as a formula that was never
     calculated, so they are found in the sheet XML."""
@@ -432,7 +433,7 @@ def _empty_string_results(path: str) -> set[tuple[str, str]]:
                 if part not in z.namelist():
                     continue
                 for c in ET.fromstring(z.read(part)).iter("{%s}c" % ns["m"]):
-                    if c.get("t") != "str" or c.find("m:f", ns) is None:
+                    if c.get("t") != "str":
                         continue
                     v = c.find("m:v", ns)
                     if v is None or not (v.text or ""):

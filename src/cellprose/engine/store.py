@@ -40,9 +40,9 @@ class Prepared:
     cache_version: int = 0
 
 
-CACHE_VERSION = 6
-"""Bumped when the cached representation changes. Version 6 finds large ranges by position and follows array
-formulas. The version is part of the cache file name, so old entries are skipped and rebuilt."""
+CACHE_VERSION = 7
+"""Bumped when the cached representation changes. Version 7 finds large ranges by position and follows array
+formulas of any size. The version is part of the cache file name, so old entries are skipped and rebuilt."""
 
 
 def _sha_bytes(data: bytes) -> str:

@@ -348,10 +348,10 @@ def run(m: WorkbookModel, op: dict, used: set | None = None):
         kind = str(op.get("op", "")).lower()
         if kind == "value":
             a = m.norm(op["cell"])
-            if a not in m.values:
-                raise OpError(f"{a} is empty")
             if m.unknown(a):
                 raise OpError(f"{a} {m.unknown(a)}, so it has no value to report")
+            if a not in m.values:
+                raise OpError(f"{a} is empty")
             used.add(a)
             v = m.values[a]
             return (v.isoformat()[:10] if hasattr(v, "isoformat") else v), None

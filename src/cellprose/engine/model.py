@@ -14,7 +14,7 @@ import itertools
 import re
 import sys
 import time
-from bisect import bisect_left, bisect_right
+from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,7 +25,7 @@ from openpyxl.utils import range_boundaries
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
 
 from ..reader import MAX_COL, MAX_ROW
-from ..tools import RectIndex
+from ..tools import ArrayAreas, RectIndex
 from ..writer import is_array_anchor, is_formula_cell, is_table_cell, load_pair
 
 MAX_EXPAND = 50_000          # cells one reference may expand to (as in cellprose.tools)
@@ -99,23 +99,30 @@ class WorkbookModel:
     array_owners: set = field(default_factory=set)       # array / data-table formula anchors (not in `formulas`)
     # An array formula is written once, in its anchor, and computes every cell of its range:
     array_refs: dict = field(default_factory=dict)        # anchor -> references its formula reads
-    array_cells: dict = field(default_factory=dict)       # anchor -> the other cells of its array
-    array_members: dict = field(default_factory=dict)     # those other cells -> their anchor
+    array_cells: dict = field(default_factory=dict)       # anchor -> the other cells; for a large array, only those that
+    array_members: dict = field(default_factory=dict)     # hold a value or are named by a formula. Those cells -> anchor
+    large_arrays: ArrayAreas = field(default_factory=ArrayAreas)   # arrays not listed cell by cell, as rectangles
+    _array_readers: dict = field(default_factory=dict)    # anchor of a large array -> formulas reading any cell of it
     _big_index: RectIndex = field(default_factory=RectIndex)     # `_big_refs`, found by position
     _r1c1: dict[str, str] | None = None
 
     # ------------------------------------------------------------------ basic queries
     def is_formula(self, a: str) -> bool:
-        return a in self.formulas or a in self.array_owners or a in self.array_members
+        return a in self.formulas or a in self.array_owners or self.array_anchor(a) is not None
+
+    def array_anchor(self, a: str) -> str | None:
+        """The anchor of the array formula that computes `a`, when `a` is another cell of its array."""
+        hit = self.array_members.get(a)
+        if hit is None and self.large_arrays and a not in self.values:
+            hit = self.large_arrays.owner(*parse_addr(a))
+        return hit
 
     def unknown(self, a: str) -> str | None:
         """Why the value of `a` cannot be used in a calculation, or None when it is usable (a number, text, a cached
         empty string, or a true blank). "uncached": a formula that was never calculated; "error": a cached Excel error."""
         if a in self.errors:
             return f"holds the Excel error {self.errors[a]}"
-        if a in self.array_members and self.values.get(a) is None:
-            a = self.array_members[a]             # an empty array cell is unknown only if its formula was never calculated
-        if self.is_formula(a) and self.values.get(a) is None and a not in self.known_empty:
+        if self.values.get(a) is None and a not in self.known_empty and self.is_formula(a):
             return "is a formula with no cached value"
         return None
 
@@ -155,12 +162,16 @@ class WorkbookModel:
         """Cells a formula reads. A range of up to MAX_EXPAND cells is expanded; a larger one yields its non-empty
         cells only (found by scanning the sparse model), so the answer never silently drops at a size limit."""
         out = set()
-        for ref in self.refs.get(a) or self.array_refs.get(self.array_members.get(a, a), ()):
+        for ref in self._refs_of(a):
             if ref.size <= MAX_EXPAND:
                 out.update(ref.cells())
             else:
                 out.update(self._populated_in(ref))
         return out
+
+    def _refs_of(self, a: str):
+        """The references that compute `a`: its own formula's, or those of the array formula it belongs to."""
+        return self.refs.get(a) or self.array_refs.get(self.array_anchor(a) or a, ())
 
     def _populated_in(self, ref: Ref) -> list[str]:
         pre = ref.sheet + "!"
@@ -179,8 +190,12 @@ class WorkbookModel:
             big: list[tuple[Ref, str]] = []
             remaining = MAX_INDEX_EDGES
             rects = RectIndex()
+            readers: dict[str, set[str]] = defaultdict(set)
             for f, refs in itertools.chain(self.refs.items(), self.array_refs.items()):
                 for ref in refs:
+                    if self.large_arrays:
+                        for anchor in self.large_arrays.overlapping(ref.sheet, ref.c1, ref.r1, ref.c2, ref.r2):
+                            readers[anchor].add(f)
                     size = ref.size
                     # Keep single-cell edges directly indexed even when the range budget is exhausted.
                     if size > 1:
@@ -194,14 +209,15 @@ class WorkbookModel:
             self._dependents = dict(idx)
             self._big_refs = big
             self._big_index = rects
+            self._array_readers = dict(readers)
         return self._dependents
 
-    def _direct_dependents(self, a: str) -> set[str]:
+    def _direct_dependents(self, a: str, done: set | None = None) -> set[str]:
         """Formula cells that read `a`; an array formula is given by its anchor alone."""
         out = set(self.dependents_index.get(a, ()))
         if self._big_refs:
             sh, r, c = parse_addr(a)
-            out.update(self._big_index.at(sh, r, c))
+            out.update(self._big_index.at(sh, r, c, done))
         return out
 
     def is_read(self, a: str) -> bool:
@@ -210,10 +226,13 @@ class WorkbookModel:
 
     def dependents(self, a: str, transitive: bool = False) -> set[str]:
         seen: set[str] = set()
-        todo = [a]
+        todo, done = [a], set()
         while todo:
             cur = todo.pop()
-            for d in self._direct_dependents(cur):
+            hits = self._direct_dependents(cur, done)
+            if cur in seen and cur in self._array_readers:      # a large array was reached: whatever reads any of it
+                hits |= self._array_readers[cur]
+            for d in hits:
                 if d not in seen:
                     reached = [d, *self.array_cells.get(d, ())]
                     seen.update(reached)
@@ -234,6 +253,8 @@ class WorkbookModel:
             used_columns[sh] = sorted(cols)
             for rows in cols.values():
                 rows.sort()
+        # open_columns[sheet][i] leads in the same way to the first column that still has unvisited rows
+        open_columns = {sh: list(range(len(cols) + 1)) for sh, cols in used_columns.items()}
         # after[(sheet, column)][i] leads to the first unvisited row at or below position i of that column
         after: dict[tuple[str, int], list[int]] = {}
 
@@ -244,13 +265,21 @@ class WorkbookModel:
             return i
 
         out: set[str] = set()
-        start = self.array_members.get(a, a)
+        start = self.array_anchor(a) or a
         followed, todo = {start}, [start]
         while todo:
             cur = todo.pop()
             for ref in self.refs.get(cur) or self.array_refs.get(cur, ()):
-                cols = used_columns.get(ref.sheet, [])
-                for c in cols[bisect_left(cols, ref.c1):bisect_right(cols, ref.c2)]:
+                if self.large_arrays:                 # their blank cells are not in `columns`
+                    new = self.large_arrays.overlapping(ref.sheet, ref.c1, ref.r1, ref.c2, ref.r2) - followed
+                    followed |= new
+                    todo.extend(new)
+                cols, k = used_columns.get(ref.sheet, []), bisect_left(used_columns.get(ref.sheet, []), ref.c1) - 1
+                while cols:
+                    k = unvisited(open_columns[ref.sheet], k + 1)
+                    if k >= len(cols) or cols[k] > ref.c2:
+                        break
+                    c = cols[k]
                     rows = columns[ref.sheet][c]
                     jump = after.get((ref.sheet, c))
                     if jump is None:
@@ -260,13 +289,15 @@ class WorkbookModel:
                         jump[i] = i + 1
                         p = addr(ref.sheet, rows[i], c)
                         if self.is_formula(p):
-                            p = self.array_members.get(p, p)
+                            p = self.array_anchor(p) or p
                             if p not in followed:
                                 followed.add(p)
                                 todo.append(p)
                         elif is_num(self.values[p]):
                             out.add(p)
                         i = unvisited(jump, i)
+                    if unvisited(jump, 0) == len(rows):
+                        open_columns[ref.sheet][k] = k + 1
         return out
 
     def transitive_precedents(self, a: str, limit: int = 100_000) -> set[str]:
@@ -277,10 +308,13 @@ class WorkbookModel:
         todo = [a]
         while todo and len(seen) < limit:
             cur = todo.pop()
-            cur = self.array_members.get(cur, cur)
+            cur = self.array_anchor(cur) or cur
             if cur in read:
                 continue
             read.add(cur)
+            if self.large_arrays:
+                for ref in self._refs_of(cur):
+                    todo.extend(self.large_arrays.overlapping(ref.sheet, ref.c1, ref.r1, ref.c2, ref.r2))
             for p in self.precedents(cur):
                 if p not in seen:
                     seen.add(p)
@@ -417,6 +451,31 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _map_arrays(m: WorkbookModel, areas: dict[str, tuple[int, int, int, int]]) -> None:
+    """Record which array formula computes each cell. Arrays are listed cell by cell while the budget lasts. The others
+    are kept as rectangles, and only their cells that hold a value or are named by a formula are listed."""
+    def claim(p: str, anchor: str | None) -> None:
+        if anchor and p != anchor and p not in m.array_members and p not in m.formulas and p not in m.array_owners:
+            m.array_members[p] = anchor
+            m.array_cells[anchor].append(p)
+    remaining = MAX_INDEX_EDGES
+    for a, (c1, r1, c2, r2) in areas.items():
+        sh, size = a.rsplit("!", 1)[0], (c2 - c1 + 1) * (r2 - r1 + 1)
+        m.array_cells[a] = []
+        if size > min(MAX_EXPAND, remaining):
+            m.large_arrays.add(sh, c1, r1, c2, r2, a)
+            continue
+        remaining -= size
+        for r in range(r1, r2 + 1):
+            for c in range(c1, c2 + 1):
+                claim(addr(sh, r, c), a)
+    if m.large_arrays:
+        named = (addr(ref.sheet, ref.r1, ref.c1) for refs in itertools.chain(m.refs.values(), m.array_refs.values())
+                 for ref in refs if ref.size == 1)
+        for p in itertools.chain(m.values, named):
+            claim(p, m.large_arrays.owner(*parse_addr(p)))
+
+
 def load(path: str | Path) -> WorkbookModel:
     """Build the model of an .xlsx file (one openpyxl load of formulas and one of cached values)."""
     t0 = time.perf_counter()
@@ -455,19 +514,22 @@ def load(path: str | Path) -> WorkbookModel:
                     errors[a] = values[a]
                 if c.number_format and c.number_format != "General":
                     fmts[a] = c.number_format
+    areas = {a: range_boundaries(rng) for a, (_, rng) in arrays.items()}
+    for a, (_, _, c2, r2) in areas.items():                   # a never-calculated array cell can be missing from the file
+        sh = a.rsplit("!", 1)[0]
+        dims[sh] = (max(dims[sh][0], r2), max(dims[sh][1], c2))
     refs = {}
     for a, f in formulas.items():
         host = a.rsplit("!", 1)[0]
         refs[a] = _formula_refs(f, host, names, dims, sheets, local_names.get(host))
     m = WorkbookModel(path=path, sheets=sheets, values=values, formulas=formulas, refs=refs, dims=dims, names=names,
-                      number_formats=fmts, sheet_state=state, local_names=local_names, known_empty=known_empty & (set(formulas) | owners),
+                      number_formats=fmts, sheet_state=state, local_names=local_names,
                       errors=errors, array_owners=owners)
-    for a, (f, rng) in arrays.items():
+    for a, (f, _) in arrays.items():
         host = a.rsplit("!", 1)[0]
         m.array_refs[a] = _formula_refs(f, host, names, dims, sheets, local_names.get(host))
-        whole = Ref(host, *range_boundaries(rng), rng)
-        m.array_cells[a] = [p for p in (whole.cells() if whole.size <= MAX_EXPAND else m._populated_in(whole)) if p != a]
-        m.array_members.update((p, a) for p in m.array_cells[a])
+    _map_arrays(m, areas)
+    m.known_empty = {a for a in known_empty if m.is_formula(a)}
     m.sha256 = file_sha256(path)
     m.build_seconds = time.perf_counter() - t0
     return m
