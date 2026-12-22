@@ -82,8 +82,10 @@ def cell(rng, r, c):
                 out["t"], out["v"] = "error", "#DIV/0!"
     else:
         out["f"] = rng.choice(FORMULAS).format(r=r, rm=max(r - 1, 1), r2=r + 2)
-        out["array"] = addr(c, r)
-        out["v"] = number(rng)  # (an array cell without a cached value: Python writes "", the spec says "?")
+        h, w = rng.choice([(1, 1), (3, 1), (1, 3), (4, 2), (60000, 1)])
+        out["array"] = addr(c, r) if h == w == 1 else f"{addr(c, r)}:{addr(c + w - 1, r + h - 1)}"
+        if rng.random() < 0.7:          # otherwise no cached result (`?`); "" is a cached empty string
+            out["v"] = rng.choice([number(rng), ""])
     if rng.random() < 0.3 and ("v" in out or "f" in out):
         out["fmt"] = rng.choice(FMTS)
     return out

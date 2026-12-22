@@ -252,6 +252,19 @@ def test_an_array_cell_without_a_stored_result_is_missing(tmp_path, ref, cell):
     assert tools.trace(p, "S!B2", compact=True).startswith("S!B2: (array result)  # ?")
 
 
+def test_index_and_find_show_array_results_as_results(tmp_path):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "S"
+    for r in range(1, 61):
+        ws.cell(row=r, column=1, value=f"row {r}")
+    ws["B1"] = ArrayFormula("B1:C1", "=A1:A2")
+    ws["C2"], ws["D1"] = "x", "end"
+    p = _save(tmp_path, wb)
+    assert "first row: row 1|?|?|end" in "\n".join(tools.index_lines(*tools._load(p)))
+    assert tools.find(p, "row 1", limit=1).startswith("S!A1: row 1 -> B1: ?")
+
+
 @pytest.mark.parametrize("stored", [True, False])
 def test_a_text_formula_needs_a_stored_result_to_be_empty(tmp_path, stored):
     wb = openpyxl.Workbook()

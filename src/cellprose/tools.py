@@ -107,9 +107,10 @@ def split_ref(ref: str, fwb, default: str | None = None) -> tuple[str, str]:
 
 def _shown(fws, vws, r, c) -> str:
     fc, vc = fws.cell(row=r, column=c), vws.cell(row=r, column=c)
-    f = is_formula_cell(fc)
-    v = vc.value if f else fc.value
-    return _result(vws.parent, fws.title, fc.coordinate, v) if f else fmt_value(v)
+    if is_formula_cell(fc) or is_array_anchor(fc) or (
+            fc.value in (None, "") and _arrays(fws.parent).anchor(f"{quote_sheet(fws.title)}!{fc.coordinate}")):
+        return _result(vws.parent, fws.title, fc.coordinate, vc.value)
+    return fmt_value(fc.value)
 
 
 def _result(vwb, sheet: str, coord: str, v) -> str:

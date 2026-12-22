@@ -178,7 +178,7 @@ The grid is a GFM table without outer pipes and without padding. The header row 
 | Time of day | `HH:MM:SS` | `09:05:00` |
 | Error | the Excel error literal | `#DIV/0!`, `#N/A`, `#REF!` |
 | Formula with no cached value | `?` | `?` |
-| Formula whose result is the empty string | nothing between the pipes (`""` after `# ` in a `cells` block) | `\|\|` |
+| Formula whose result is the empty string | nothing between the pipes (`""` in a `cells` block) | `\|\|` |
 | Text | as is, after the escaping below | `Revenue` |
 
 - **Typed-in values are exact.** Numbers that are not formula results are written in full.
@@ -404,6 +404,10 @@ B1:B2 = A1:A2*2
 
 - Each line is `RANGE = FORMULA`, one per array, in row-major order of the range's top-left cell. The range is the whole array; a single-cell array is written as one address (`H10 = SUM(A1:A2)`).
 - The formula belongs to the top-left cell. A reader gives that cell the array formula and leaves the other cells of the range as the values the grid shows, which is how a workbook stores them. Results are written like other formula results (rounded to 6 significant figures, `?` when there is none).
+- **A cell of the array with no cached result is written `?` inside a grid**, whether the workbook stores the cell without a value or leaves it out. A result that is the empty string is an empty cell, as in §5.3. Region detection (§4) does not change: a cell with no result, or with an empty one, is not a non-empty cell unless it is the top-left cell. So a missing result outside every region is not written, however large the array is.
+- The first `note:` text (§3) is in the front matter when any cell of an array has no cached result, written or not. For a subset, only the cells inside the selection count.
+- A top-left cell that is loose is written in the `cells` block as a value (`B1: 4`), `B1: ?` when it has no cached result, and `B1: ""` when its result is the empty string.
+- A reader leaves a cell of the array that shows a bare `?` without a value. The text `?` is written `'?` (§5.3).
 - Excel's dynamic-array formulas (`FILTER`, `SORT`, spilled ranges) are stored in the workbook as array formulas over the range they filled, so they come through the same way. Writing one back gives an ordinary array formula; Excel shows it with braces and no longer spills it.
 - A reader that does not know the block ignores it with a warning (§2) and still sees the results as typed values.
 

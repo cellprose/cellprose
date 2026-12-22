@@ -40,9 +40,9 @@ class Prepared:
     cache_version: int = 0
 
 
-CACHE_VERSION = 8
-"""Bumped when the cached representation changes. Version 8 takes a result for empty text only when the
-file stores one. The version is part of the cache file name, so old entries are skipped and rebuilt."""
+CACHE_VERSION = 9
+"""Bumped when the cached representation changes. Version 9 writes a missing array result as `?` and
+takes a result for empty text only when the file stores one. The version is part of the cache file name, so old entries are skipped and rebuilt."""
 
 
 def _sha_bytes(data: bytes) -> str:

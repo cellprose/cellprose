@@ -172,6 +172,7 @@ class Sheet:
     names: dict[str, str] = field(default_factory=dict)
     comments: dict[tuple[int, int], str] = field(default_factory=dict)
     validations: list[tuple[str, str, str | None, str, str | None]] = field(default_factory=list)  # range, type, operator, f1, f2
+    _missing: set[tuple[int, int]] = field(default_factory=set, init=False, repr=False, compare=False)  # grid cells written `?`
 
 
 @dataclass
@@ -536,6 +537,8 @@ def _read_table(sheet: Sheet, rows: list[str], first_line: int, wb: Workbook, ba
                 raise ParseError(str(e), k) from None
             if v is not None:
                 sheet.cells[(r, c)] = Cell(value=v, error=err)
+            if raw == "?":
+                sheet._missing.add((r, c))
 
 
 def _read_block(wb: Workbook, sheet: Sheet | None, kind: str, body, n: int) -> None:
@@ -633,6 +636,11 @@ def _read_block(wb: Workbook, sheet: Sheet | None, kind: str, body, n: int) -> N
             anchor = sheet.cells.setdefault(_cells_in(rng, k)[0], Cell())
             anchor.shown, anchor.shown_error = anchor.value, anchor.error
             anchor.formula, anchor.value, anchor.array_ref = formula, None, rng
+            c1, r1, c2, r2 = range_boundaries(rng)
+            for pos in [p for p in sheet._missing if r1 <= p[0] <= r2 and c1 <= p[1] <= c2]:
+                sheet._missing.discard(pos)                 # a missing result of the array, not the text "?"
+                if sheet.cells[pos].formula is None:
+                    del sheet.cells[pos]
     elif kind == "comments":
         for k, line in body:
             if not line.strip():

@@ -113,6 +113,30 @@ def array_cells(ws) -> set[tuple[int, int]]:
     return out
 
 
+def has_array_gap(vwb, ws, bounds=None) -> bool:
+    """True when an array formula on `ws` (inside `bounds`) computes a cell that has no cached result, stored in the
+    file or left out of it. A range with more cells than the sheet stores has a gap, so a huge one is never listed."""
+    stored = vwb[ws.title]._cells
+    empty = getattr(vwb, "_cellprose_empty", ())
+    for row in ws.iter_rows():
+        for a in row:
+            if not is_array_anchor(a):
+                continue
+            c1, r1, c2, r2 = range_boundaries(a.value.ref or a.coordinate)
+            if bounds:
+                c1, r1, c2, r2 = max(c1, bounds[0]), max(r1, bounds[1]), min(c2, bounds[2]), min(r2, bounds[3])
+            if c1 > c2 or r1 > r2:
+                continue
+            if (c2 - c1 + 1) * (r2 - r1 + 1) > len(stored) + len(empty):
+                return True
+            for r in range(r1, r2 + 1):
+                for c in range(c1, c2 + 1):
+                    x = stored.get((r, c))
+                    if (x is None or x.value is None) and (ws.title, f"{L(c)}{r}") not in empty:
+                        return True
+    return False
+
+
 def array_lines(ws, bounds=None) -> list[str]:
     """`RANGE = formula`, one per array formula, in row-major order of the anchor."""
     out = []
@@ -242,6 +266,7 @@ def dumps_workbook(fwb, vwb, opts: Options | None = None) -> str:
             continue
         vws = vwb[fws.title]
         in_array = array_cells(fws)
+        missing_values = missing_values or has_array_gap(vwb, fws, bounds)
         body += [f"# Sheet: {quote_sheet(fws.title)}", ""]
         meta = []
         if fws.sheet_state != "visible":
@@ -278,9 +303,8 @@ def dumps_workbook(fwb, vwb, opts: Options | None = None) -> str:
                         continue
                     if is_array_anchor(fc) or (r, c) in in_array:   # an array's results are formula results (rounded)
                         shown = None if isinstance(vc.value, ArrayFormula) else vc.value
-                        if shown is None and is_array_anchor(fc):
-                            cells.append("?")
-                            missing_values = True
+                        if shown is None:
+                            cells.append("" if _is_empty_result(vwb, fws, fc.coordinate) else "?")
                         else:
                             cells.append(fmt_value(shown, computed=True, error=vc.data_type == "e"))
                         continue
@@ -319,10 +343,11 @@ def dumps_workbook(fwb, vwb, opts: Options | None = None) -> str:
                 if is_table_cell(fc):
                     opts.dropped_tables.append(f"{fws.title}!{fc.coordinate}")
                     body.append(f"{L(c)}{r}: {fmt_value(vc.value, error=vc.data_type == 'e')}")
-                elif is_array_anchor(fc) or (r, c) in in_array:
+                elif is_array_anchor(fc) or ((r, c) in in_array and not is_formula_cell(fc)):
                     shown = None if isinstance(vc.value, ArrayFormula) else vc.value
-                    body.append(f"{L(c)}{r}: " + ("?" if shown is None else fmt_value(shown, computed=True, error=vc.data_type == "e")))
-                    missing_values = missing_values or shown is None
+                    text = '""' if _is_empty_result(vwb, fws, fc.coordinate) else "?" if shown is None else \
+                        fmt_value(shown, computed=True, error=vc.data_type == "e")
+                    body.append(f"{L(c)}{r}: {text}")
                 elif is_formula_cell(fc):
                     shown = '""' if _is_empty_result(vwb, fws, fc.coordinate) else "?" if vc.value is None else fmt_value(vc.value, computed=True, error=vc.data_type == "e")
                     body.append(f"{L(c)}{r} = {fc.value[1:]}  # {shown}")
@@ -472,12 +497,13 @@ def load_pair(path: str | Path):
 
 
 def _is_empty_result(vwb, ws, coord: str) -> bool:
-    """True when the formula at `coord` calculated to the empty string."""
+    """True when the formula at `coord`, or the array formula that computes it, calculated to the empty string."""
     return vwb[ws.title][coord].value == "" or (ws.title, coord) in getattr(vwb, "_cellprose_empty", ())
 
 
 def needs_recalc(path: str | Path) -> bool:
-    """True when some formula cell has no cached value (typical for files written by code, not Excel)."""
+    """True when some formula cell, or some cell of an array formula, has no cached value (typical for files written by
+    code, not Excel)."""
     fwb, vwb = load_pair(path)
     for ws in fwb.worksheets:
         vws = vwb[ws.title]
@@ -485,6 +511,8 @@ def needs_recalc(path: str | Path) -> bool:
             for c in row:
                 if is_formula_cell(c) and vws[c.coordinate].value is None and not _is_empty_result(vwb, ws, c.coordinate):
                     return True
+        if has_array_gap(vwb, ws):
+            return True
     return False
 
 
