@@ -2,72 +2,72 @@
  "tokenizer": "o200k_base",
  "workbooks": {
   "01_sales_log": {
-   "cellprose": 4894,
+   "cellprose": 4768,
    "csv": 4163,
    "markdown": 4967
   },
   "02_employees": {
-   "cellprose": 3387,
+   "cellprose": 3291,
    "csv": 2896,
    "markdown": 3333
   },
   "03_pnl_quarterly": {
-   "cellprose": 548,
+   "cellprose": 558,
    "csv": 252,
    "markdown": 376
   },
   "04_saas_model": {
-   "cellprose": 763,
+   "cellprose": 771,
    "csv": 398,
    "markdown": 563
   },
   "05_multisheet_model": {
-   "cellprose": 620,
+   "cellprose": 615,
    "csv": 284,
    "markdown": 399
   },
   "06_budget_vs_actual": {
-   "cellprose": 601,
+   "cellprose": 614,
    "csv": 370,
    "markdown": 517
   },
   "07_messy_report": {
-   "cellprose": 787,
+   "cellprose": 776,
    "csv": 494,
    "markdown": 933
   },
   "08_loan_schedule": {
-   "cellprose": 949,
+   "cellprose": 944,
    "csv": 829,
    "markdown": 1079
   },
   "09_orders_lookup": {
-   "cellprose": 3178,
+   "cellprose": 3093,
    "csv": 2506,
    "markdown": 3099
   },
   "10_gradebook": {
-   "cellprose": 952,
+   "cellprose": 942,
    "csv": 644,
    "markdown": 915
   },
   "11_forecast_overrides": {
-   "cellprose": 458,
+   "cellprose": 473,
    "csv": 247,
    "markdown": 452
   },
   "12_lookalike_drivers": {
-   "cellprose": 467,
+   "cellprose": 474,
    "csv": 220,
    "markdown": 298
   },
   "13_scenario_switch": {
-   "cellprose": 430,
+   "cellprose": 443,
    "csv": 207,
    "markdown": 292
   },
   "14_cost_allocation": {
-   "cellprose": 511,
+   "cellprose": 516,
    "csv": 226,
    "markdown": 316
   }
