@@ -29,4 +29,5 @@ jobs:
       - name: Install
         run: pip install -e ".[dev]"
       - name: Token counts against the committed baseline
+        shell: bash       # runs with pipefail; the default shell would report tee's status and hide a failed check
         run: python benchmarks/ci_sample.py | tee -a "$GITHUB_STEP_SUMMARY"
