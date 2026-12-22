@@ -46,7 +46,7 @@ def test_entry_with_wrong_schema_or_digest_is_a_miss(tmp_path):
     assert prepare(p, cache)[1]["hit"]
 
 
-@pytest.mark.parametrize("version", [4, 5, 6])
+@pytest.mark.parametrize("version", [4, 5, 6, 7])
 def test_older_reverse_index_is_rebuilt(tmp_path, monkeypatch, version):
     p, cache = tmp_path / "s.xlsx", tmp_path / "cache"
     _book(p)

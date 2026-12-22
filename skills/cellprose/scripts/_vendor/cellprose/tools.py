@@ -109,7 +109,14 @@ def _shown(fws, vws, r, c) -> str:
     fc, vc = fws.cell(row=r, column=c), vws.cell(row=r, column=c)
     f = is_formula_cell(fc)
     v = vc.value if f else fc.value
-    return "?" if v is None and f else fmt_value(v, computed=f)
+    return _result(vws.parent, fws.title, fc.coordinate, v) if f else fmt_value(v)
+
+
+def _result(vwb, sheet: str, coord: str, v) -> str:
+    """A formula's cached result as shown: `""` for the empty string, `?` when there is none."""
+    if v == "" or (v is None and (sheet, coord) in getattr(vwb, "_cellprose_empty", ())):
+        return '""'
+    return "?" if v is None else fmt_value(v, computed=True)
 
 
 # ------------------------------------------------------------------ outline
@@ -498,15 +505,13 @@ def _value(fwb, vwb, ref):
     key = (row, column_index_from_string(col))
     fc = fwb[sh]._cells.get(key)                       # a lookup by ws[coord] would create the cell
     vc = vwb[sh]._cells.get(key)
-    if fc is None or fc.value is None:
-        return ": (array result)  # ?" if _arrays(fwb).anchor(ref) else ": (empty)"
+    shown = _result(vwb, sh, coord, vc.value if vc is not None else None)
+    if fc is None or fc.value is None or fc.value == "":
+        return f": (array result)  # {shown}" if _arrays(fwb).anchor(ref) else ": (empty)"
     if is_formula_cell(fc):
-        v = vc.value if vc is not None else None
-        return f"= {fc.value[1:]}  # {'?' if v is None else fmt_value(v, computed=True)}"
+        return f"= {fc.value[1:]}  # {shown}"
     if is_array_anchor(fc):
-        v = vc.value if vc is not None else None
-        text = (fc.value.text or "").removeprefix("=")
-        return f"= {text}  # {'?' if v is None else fmt_value(v, computed=True)} (array {fc.value.ref})"
+        return f"= {(fc.value.text or '').removeprefix('=')}  # {shown} (array {fc.value.ref})"
     return ": " + fmt_value(fc.value)
 
 

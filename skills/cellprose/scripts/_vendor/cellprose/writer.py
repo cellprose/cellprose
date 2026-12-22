@@ -411,7 +411,7 @@ def _empty_string_results(path: str) -> set[tuple[str, str]]:
     cells of an array formula, which hold a result but no formula.
 
     openpyxl reads such a cached value (`t="str"` with an empty `<v>`) as None, the same as a formula that was never
-    calculated, so they are found in the sheet XML."""
+    calculated, so they are found in the sheet XML. A cell with no `<v>` at all has no cached result, whatever its type."""
     import zipfile
     try:
         from defusedxml import DefusedXmlException
@@ -436,7 +436,7 @@ def _empty_string_results(path: str) -> set[tuple[str, str]]:
                     if c.get("t") != "str":
                         continue
                     v = c.find("m:v", ns)
-                    if v is None or not (v.text or ""):
+                    if v is not None and not v.text:
                         found.add((sh.get("name"), c.get("r")))
     except (KeyError, ET.ParseError, zipfile.BadZipFile, DefusedXmlException):
         pass

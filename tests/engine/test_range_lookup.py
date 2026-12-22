@@ -8,6 +8,7 @@ import openpyxl
 import pytest
 from openpyxl.worksheet.formula import ArrayFormula
 
+import cellprose
 from cellprose import tools
 from cellprose.engine import ask, execute, lint, model, run_operation
 
@@ -202,24 +203,80 @@ def test_a_blank_row_at_the_end_of_an_array_is_inside_the_sheet(tmp_path):
         run_operation(p, {"op": "calc", "expr": "SUM(S!B2:B9)"}, tmp_path / "cache")
 
 
-@pytest.mark.parametrize("ref", ["B1:B3", "B1:B60000"])
-def test_empty_text_in_an_array_is_known_but_a_missing_result_is_not(tmp_path, ref):
+STORED_EMPTY = ['<c r="B2" t="str"><v></v></c>', '<c r="B2" t="str"><v/></c>',
+                '<c r="B2" t="inlineStr"><is><t></t></is></c>']
+NOT_STORED = ['<c r="B2" t="str"/>', '<c r="B2" t="str"></c>', '<c r="B2"><v/></c>', '<c r="B2" t="e"/>', None]
+
+
+def _array_book_with(tmp_path, ref, cell):
+    """`{=A1:A3&""}` over `ref` with B1 not calculated, B3 = 10 and B2 written as the given XML (None: left out)."""
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "S"
-    ws["B1"], ws["B3"] = ArrayFormula(ref, '=IF(A1:A3>0,1,"")'), 4
+    ws["B1"], ws["B3"], ws["C1"] = ArrayFormula(ref, '=A1:A3&""'), 10, "=B2"
+    src, p = _save(tmp_path, wb, "raw.xlsx"), tmp_path / "book.xlsx"
+    with zipfile.ZipFile(src) as a, zipfile.ZipFile(p, "w") as b:
+        for n in a.namelist():
+            data = a.read(n)
+            if n == "xl/worksheets/sheet1.xml" and cell:
+                assert b'<row r="3">' in data
+                data = data.replace(b'<row r="3">', f'<row r="2">{cell}</row><row r="3">'.encode())
+            b.writestr(n, data)
+    return p
+
+
+def _ask_total(p, cache):
+    op = json.dumps({"q1": {"op": "calc", "expr": "99+SUM(S!B2:B3)"}})
+    return ask(p, ["What is the total?"], lambda system, prompt: SimpleNamespace(text=op), cache_root=cache, strict=True)
+
+
+@pytest.mark.parametrize("ref", ["B1:B3", "B1:B60000"])
+@pytest.mark.parametrize("cell", STORED_EMPTY)
+def test_stored_empty_text_in_an_array_is_a_known_result(tmp_path, ref, cell):
+    p, cache = _array_book_with(tmp_path, ref, cell), tmp_path / "cache"
+    assert _ask_total(p, cache).answers["q1"] == 109
+    assert run_operation(p, {"op": "value", "cell": "S!B2"}, cache) == ""
+    assert tools.trace(p, "S!B2", compact=True).startswith('S!B2: (array result)  # ""')
+    assert not lint.empty_refs(model.load(p))
+    with pytest.raises(ValueError, match="no cached value"):
+        run_operation(p, {"op": "calc", "expr": "SUM(S!B1:B3)"}, cache)
+
+
+@pytest.mark.parametrize("ref", ["B1:B3", "B1:B60000"])
+@pytest.mark.parametrize("cell", NOT_STORED)
+def test_an_array_cell_without_a_stored_result_is_missing(tmp_path, ref, cell):
+    p, cache = _array_book_with(tmp_path, ref, cell), tmp_path / "cache"
+    assert "q1" not in _ask_total(p, cache).answers
+    with pytest.raises(ValueError, match="no cached value"):
+        run_operation(p, {"op": "value", "cell": "S!B2"}, cache)
+    assert tools.trace(p, "S!B2", compact=True).startswith("S!B2: (array result)  # ?")
+
+
+@pytest.mark.parametrize("stored", [True, False])
+def test_a_text_formula_needs_a_stored_result_to_be_empty(tmp_path, stored):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "S"
+    ws["A1"], ws["B1"] = 1, '=IF(A1>5,1,"")'
     src, p = _save(tmp_path, wb, "raw.xlsx"), tmp_path / "book.xlsx"
     with zipfile.ZipFile(src) as a, zipfile.ZipFile(p, "w") as b:
         for n in a.namelist():
             data = a.read(n)
             if n == "xl/worksheets/sheet1.xml":
-                assert b'<row r="3">' in data
-                data = data.replace(b'<row r="3">', b'<row r="2"><c r="B2" t="str"><v></v></c></row><row r="3">')
+                start = data.index(b'<c r="B1"')
+                end = data.index(b"</c>", start)
+                formula = b'<c r="B1" t="str"><f>IF(A1&gt;5,1,"")</f>' + (b"<v></v>" if stored else b"")
+                data = data[:start] + formula + data[end:]
             b.writestr(n, data)
-    cache = tmp_path / "cache"
-    assert run_operation(p, {"op": "calc", "expr": "SUM(S!B2:B3)"}, cache) == 4
-    with pytest.raises(ValueError, match="no cached value"):
-        run_operation(p, {"op": "calc", "expr": "SUM(S!B1:B3)"}, cache)
+    op, cache = {"op": "calc", "expr": "99+SUM(S!A1:B1)"}, tmp_path / "cache"
+    assert cellprose.needs_recalc(p) is not stored
+    assert ("\n1|1|?\n" in cellprose.dumps(p, recalc="never")) is not stored
+    assert tools.trace(p, "S!B1", compact=True).startswith('S!B1= IF(A1>5,1,"")  # ' + ('""' if stored else "?"))
+    if stored:
+        assert run_operation(p, op, cache) == 100
+    else:
+        with pytest.raises(ValueError, match="no cached value"):
+            run_operation(p, op, cache)
 
 
 def test_many_arrays_share_one_listing_budget(tmp_path, monkeypatch):

@@ -94,7 +94,7 @@ class WorkbookModel:
     _big_refs: list = field(default_factory=list)
     local_names: dict = field(default_factory=dict)       # sheet -> {name (lower): target}; wins over `names` on that sheet
     # Typed calculation state (audit F02/F03). `values` alone cannot tell "never calculated" from "calculated to empty":
-    known_empty: set = field(default_factory=set)         # formula cells whose cached result is the empty string
+    known_empty: set = field(default_factory=set)         # formula and array cells whose cached result is ""
     errors: dict = field(default_factory=dict)            # cell -> Excel error text ("#DIV/0!") cached or typed there
     array_owners: set = field(default_factory=set)       # array / data-table formula anchors (not in `formulas`)
     # An array formula is written once, in its anchor, and computes every cell of its range:
@@ -472,7 +472,7 @@ def _map_arrays(m: WorkbookModel, areas: dict[str, tuple[int, int, int, int]]) -
     if m.large_arrays:
         named = (addr(ref.sheet, ref.r1, ref.c1) for refs in itertools.chain(m.refs.values(), m.array_refs.values())
                  for ref in refs if ref.size == 1)
-        for p in itertools.chain(m.values, named):
+        for p in itertools.chain(m.values, m.known_empty, named):
             claim(p, m.large_arrays.owner(*parse_addr(p)))
 
 
@@ -495,9 +495,12 @@ def load(path: str | Path) -> WorkbookModel:
         state[fws.title] = fws.sheet_state
         for row in fws.iter_rows():
             for c in row:
-                if c.value is None or c.value == "":
+                if c.value is None:
                     continue
                 a = f"{fws.title}!{c.coordinate}"
+                if c.value == "":
+                    known_empty.add(a)                        # stored empty text: a result if an array computes the cell
+                    continue
                 if is_formula_cell(c):
                     formulas[a] = c.value[1:]
                     values[a] = vws[c.coordinate].value
@@ -510,7 +513,7 @@ def load(path: str | Path) -> WorkbookModel:
                     values[a] = c.value
                 if a in known_empty and values[a] is None:
                     values[a] = ""                        # a calculated empty string, distinct from "never calculated"
-                if vws[c.coordinate].data_type == "e":
+                if vws[c.coordinate].data_type == "e" and values[a] is not None:
                     errors[a] = values[a]
                 if c.number_format and c.number_format != "General":
                     fmts[a] = c.number_format
@@ -528,8 +531,11 @@ def load(path: str | Path) -> WorkbookModel:
     for a, (f, _) in arrays.items():
         host = a.rsplit("!", 1)[0]
         m.array_refs[a] = _formula_refs(f, host, names, dims, sheets, local_names.get(host))
+    m.known_empty = known_empty
     _map_arrays(m, areas)
     m.known_empty = {a for a in known_empty if m.is_formula(a)}
+    for a in m.known_empty:
+        m.values.setdefault(a, "")                            # an array's empty text is a value too, not an empty cell
     m.sha256 = file_sha256(path)
     m.build_seconds = time.perf_counter() - t0
     return m

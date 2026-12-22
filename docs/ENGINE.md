@@ -69,7 +69,8 @@ operation above except `need`, at most 50 a call) and returns the results, with 
   multi-cell ranges across the workbook and keeps the remaining ranges as rectangles, which it finds by position.
 - `inputs` lists every typed number the cell depends on, with no size limit.
 - Tracing follows array formulas: every cell of the array counts as computed by the formula in its first cell, and an
-  array cell with no stored result is reported as missing, not read as a blank. For an array too large to list, the
+  array cell with no stored result is reported as missing, not read as a blank. A result is empty text only when the
+  file stores it (an empty `<v>`); a text-typed cell without one is missing. For an array too large to list, the
   dependents name only its cells that hold a value or that a formula refers to directly.
   Tracing does not follow Excel data tables (`{=TABLE(...)}`).
 - Strict-mode calculations require at least one numeric workbook input. Blank cells skipped by aggregates supply no
