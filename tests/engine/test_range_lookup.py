@@ -6,7 +6,7 @@ import pytest
 from openpyxl.worksheet.formula import ArrayFormula
 
 from cellprose import tools
-from cellprose.engine import lint, model, run_operation
+from cellprose.engine import execute, lint, model, run_operation
 
 
 def _save(tmp_path, wb, name="book.xlsx"):
@@ -142,3 +142,60 @@ def test_trace_on_sheets_whose_names_need_quotes(tmp_path, monkeypatch, title, w
     assert tools.trace(p, f"{written}!A1", True, compact=True).splitlines()[1] == "1 direct dependents: Calc!B1"
     assert "2 direct precedents" in tools.trace(p, "Calc!B1", compact=True)
     tools._PAIRS.clear()
+
+
+def test_inputs_are_complete_past_100_000_cells(tmp_path):
+    """The walk used to stop at about 100,000 cells and return a partial list without saying so."""
+    last = 40_001
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["C1"] = 1
+    for r in range(2, last + 1):
+        ws[f"A{r}"], ws[f"B{r}"], ws[f"C{r}"] = 1, 1, f"=C{r - 1}+A{r}-B{r}"
+    got, err = execute.run(model.load(_save(tmp_path, wb)), {"op": "inputs", "cell": f"Sheet!C{last}"})
+    assert err is None
+    assert len(got) == len(set(got)) == 2 * (last - 1) + 1
+    assert got[0] == "Sheet!C1" and got[-1] == f"Sheet!B{last}"
+
+
+def test_inputs_visit_overlapping_ranges_once(tmp_path, monkeypatch):
+    last = 3_000
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["A1"] = ws["B1"] = 1
+    for r in range(2, last + 1):
+        ws[f"A{r}"], ws[f"B{r}"] = 1, f"=B{r - 1}+SUM(A$1:A{r})"
+    m = model.load(_save(tmp_path, wb))
+    made = [0]
+    addr = model.addr
+
+    def counted(*args):
+        made[0] += 1
+        return addr(*args)
+    monkeypatch.setattr(model, "addr", counted)
+    assert len(m.typed_inputs(f"Sheet!B{last}")) == last + 1
+    assert made[0] <= 2 * last                  # one visit per cell; the ranges add up to 4.5 million
+
+
+def test_inputs_agree_with_the_plain_walk_on_random_workbooks(tmp_path):
+    rng = random.Random(11)
+    for n in range(12):
+        wb = openpyxl.Workbook()
+        sheets = [wb.active, wb.create_sheet("Two")]
+        for ws in sheets:
+            for r in range(1, 25):
+                for c in "ABCDEF":
+                    kind = rng.random()
+                    if kind < 0.35:
+                        ws[f"{c}{r}"] = rng.randint(0, 9)
+                    elif kind < 0.4:
+                        ws[f"{c}{r}"] = "text"
+                    elif kind < 0.6:
+                        x, y = sorted(rng.sample("ABCDEF", 2))
+                        i, j = sorted((rng.randint(1, 26), rng.randint(1, 26)))
+                        ws[f"{c}{r}"] = f"=SUM({rng.choice(('', 'Two!'))}{x}{i}:{y}{j})+{rng.choice('ABCDEF')}{rng.randint(1, 26)}"
+            ws["H1"] = ArrayFormula("H1:H4", f"=A{rng.randint(1, 9)}:A{rng.randint(10, 24)}")
+            ws["I1"] = "=H3+SUM(B:B)"
+        m = model.load(_save(tmp_path, wb, f"{n}.xlsx"))
+        for a in [*m.formulas, *m.array_owners, *m.array_members]:
+            assert m.typed_inputs(a) == {p for p in m.transitive_precedents(a) if m.is_typed_number(p)}, a

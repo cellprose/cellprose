@@ -14,6 +14,7 @@ import itertools
 import re
 import sys
 import time
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -221,7 +222,56 @@ class WorkbookModel:
         seen.discard(a)
         return seen
 
+    def typed_inputs(self, a: str) -> set[str]:
+        """Every typed number `a` depends on, directly or through other formulas. There is no size limit: each non-empty
+        cell is visited once, however many overlapping ranges read it."""
+        columns: dict[str, dict[int, list[int]]] = defaultdict(lambda: defaultdict(list))
+        for p in itertools.chain(self.values, (p for p in self.array_members if p not in self.values)):
+            sh, r, c = parse_addr(p)
+            columns[sh][c].append(r)
+        used_columns = {}
+        for sh, cols in columns.items():
+            used_columns[sh] = sorted(cols)
+            for rows in cols.values():
+                rows.sort()
+        # after[(sheet, column)][i] leads to the first unvisited row at or below position i of that column
+        after: dict[tuple[str, int], list[int]] = {}
+
+        def unvisited(jump: list[int], i: int) -> int:
+            while jump[i] != i:
+                jump[i] = jump[jump[i]]
+                i = jump[i]
+            return i
+
+        out: set[str] = set()
+        start = self.array_members.get(a, a)
+        followed, todo = {start}, [start]
+        while todo:
+            cur = todo.pop()
+            for ref in self.refs.get(cur) or self.array_refs.get(cur, ()):
+                cols = used_columns.get(ref.sheet, [])
+                for c in cols[bisect_left(cols, ref.c1):bisect_right(cols, ref.c2)]:
+                    rows = columns[ref.sheet][c]
+                    jump = after.get((ref.sheet, c))
+                    if jump is None:
+                        jump = after[ref.sheet, c] = list(range(len(rows) + 1))
+                    i = unvisited(jump, bisect_left(rows, ref.r1))
+                    while i < len(rows) and rows[i] <= ref.r2:
+                        jump[i] = i + 1
+                        p = addr(ref.sheet, rows[i], c)
+                        if self.is_formula(p):
+                            p = self.array_members.get(p, p)
+                            if p not in followed:
+                                followed.add(p)
+                                todo.append(p)
+                        elif is_num(self.values[p]):
+                            out.add(p)
+                        i = unvisited(jump, i)
+        return out
+
     def transitive_precedents(self, a: str, limit: int = 100_000) -> set[str]:
+        """Cells `a` reads, directly or not, blank ones included. The walk stops at about `limit` cells, so the result
+        can be partial; use `typed_inputs` for a complete list of inputs."""
         seen: set[str] = set()
         read: set[str] = set()                    # formulas already followed: the cells of an array share one
         todo = [a]

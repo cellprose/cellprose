@@ -373,7 +373,7 @@ def run(m: WorkbookModel, op: dict, used: set | None = None):
         if kind == "inputs":
             a = m.norm(op["cell"])
             sh = m.resolve_sheet(op["sheet"]) if op.get("sheet") else None
-            ins = [p for p in m.transitive_precedents(a) if m.is_typed_number(p) and (sh is None or p.startswith(sh + "!"))]
+            ins = [p for p in m.typed_inputs(a) if sh is None or p.startswith(sh + "!")]
             return engine.sort_cells(m, ins), None
         if kind == "dependents":
             return engine.dependents(m, op["cell"], bool(op.get("transitive", True))), None

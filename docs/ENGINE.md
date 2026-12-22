@@ -67,6 +67,7 @@ operation above except `need`, at most 50 a call) and returns the results, with 
   multiple ranges shares that budget across them. Narrow the requested ranges if the operation refuses.
 - Dependency tracing indexes single-cell references directly. It expands at most 250,000 additional entries from
   multi-cell ranges across the workbook and keeps the remaining ranges as rectangles, which it finds by position.
+- `inputs` lists every typed number the cell depends on, with no size limit.
 - Tracing follows array formulas: every cell of the array counts as computed by the formula in its first cell. It does
   not follow Excel data tables (`{=TABLE(...)}`).
 - Strict-mode calculations require at least one numeric workbook input. Blank cells skipped by aggregates supply no
