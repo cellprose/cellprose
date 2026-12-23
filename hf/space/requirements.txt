@@ -1,0 +1,3 @@
+cellprose==0.4.0
+tiktoken
+gradio>=6.34
