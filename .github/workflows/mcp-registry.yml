@@ -26,7 +26,12 @@ jobs:
           echo "server.json $reg is on PyPI"
       - name: Install mcp-publisher
         run: |
-          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          # Pinned release; bump the version and hash together (hash from the release's registry_<version>_checksums.txt).
+          version=v1.8.38
+          sha256=c557e5c544e38d598f39db471d79deb9380fbf59e4dd8257360fdd5ad955b4a9
+          curl -fsSL -o mcp-publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/download/${version}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${sha256}  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
       - name: Log in with OIDC
         run: ./mcp-publisher login github-oidc
       - name: Publish
