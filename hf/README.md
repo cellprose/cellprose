@@ -14,7 +14,7 @@ The Space installs `cellprose==0.4.0` from PyPI. Update the pin in `space/requir
 Needs a Hugging Face account and a write token (`HF_TOKEN`). Replace `ORG` with the user or organisation name.
 
 ```bash
-pip install -U huggingface_hub
+pip install -U huggingface_hub pillow tiktoken
 hf auth login                                   # or export HF_TOKEN=...
 
 # Space

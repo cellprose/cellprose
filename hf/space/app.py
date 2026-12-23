@@ -68,7 +68,7 @@ def convert(upload):
 with gr.Blocks(title="Cellprose") as demo:
     gr.Markdown("# Cellprose demo\nUpload an `.xlsx` workbook to see it as [Cellprose](https://cellprose.com) text, "
                 "and how many tokens that takes next to CSV, Markdown and the raw file's XML. "
-                "Files are processed in memory and not stored.")
+                "The server keeps a temporary copy of each upload and result, so do not upload confidential files.")
     f = gr.File(label="Workbook (.xlsx, up to 5 MB)", file_types=[".xlsx", ".xlsm"])
     examples_dir = Path(__file__).parent / "examples"
     if examples_dir.is_dir():

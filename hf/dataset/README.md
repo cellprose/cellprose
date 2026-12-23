@@ -48,7 +48,7 @@ Token length is not the benchmark's metric. The benchmark measures **cost per co
 ## Reproduce
 
 ```bash
-pip install cellprose tiktoken
+pip install cellprose pillow     # Pillow: without it, images are missing from the `not carried` note
 cellprose encode workbooks/01_sales_log.xlsx -o /tmp/out.sheet.md
 diff /tmp/out.sheet.md cellprose/01_sales_log.sheet.md   # byte-identical: the format is canonical
 python conformance/check.py --encoder "python conformance/reference/encode.py"

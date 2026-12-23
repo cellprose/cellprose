@@ -20,6 +20,8 @@ import shutil
 import sys
 from pathlib import Path
 
+import PIL  # noqa: F401  (openpyxl skips images without Pillow, and the text's note counts them)
+
 from cellprose import dumps
 from cellprose.stats import TOKENIZER, counter, to_csv, to_markdown
 
@@ -63,8 +65,9 @@ def main(out: Path) -> None:
         if not src.exists():
             print(f"skip {wid}: {src} missing", file=sys.stderr)
             continue
-        shutil.copy2(src, out / "workbooks" / f"{wid}.xlsx")
-        text = dumps(src)
+        copy = out / "workbooks" / f"{wid}.xlsx"
+        shutil.copy2(src, copy)
+        text = dumps(copy)              # the copy: its file name goes in the text's `source:` line
         (out / "cellprose" / f"{wid}.sheet.md").write_text(text, encoding="utf-8", newline="\n")
         if qpath:
             shutil.copy2(qpath, out / "questions" / f"{wid}.json")
