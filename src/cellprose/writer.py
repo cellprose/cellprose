@@ -372,7 +372,7 @@ def dumps_workbook(fwb, vwb, opts: Options | None = None) -> str:
         validations = validation_lines(fws)
         if validations:
             body += ["```validation", *validations, "```", ""]
-        for k, n in count_dropped(fws).items():
+        for k, n in count_dropped(fws, getattr(fwb, "_cellprose_pictures", None)).items():
             dropped[k] = dropped.get(k, 0) + n
     # a name with no target (LibreOffice leaves `_xlfn_*` placeholders like this) names nothing: it is left out
     names = sorted((n, d.attr_text) for n, d in fwb.defined_names.items() if d.attr_text)
@@ -411,9 +411,66 @@ def dumps_workbook(fwb, vwb, opts: Options | None = None) -> str:
 DROPPED = ("charts", "images", "pivot tables", "conditional formats", "hyperlinks")   # order of the note (SPEC §3)
 
 
-def count_dropped(ws) -> dict[str, int]:
+def _picture_counts(path: str) -> dict[str, int]:
+    """Pictures on each sheet (sheet title -> count), counted in the drawing parts of the file.
+
+    openpyxl drops pictures without telling anyone when Pillow is not installed, so counting `ws._images` would give
+    different notes on two machines for the same file. The count here does not depend on Pillow."""
+    import zipfile
+    try:
+        from defusedxml import DefusedXmlException
+        from defusedxml import ElementTree as ET
+    except ImportError:         # the vendored skill copy needs only openpyxl
+        from xml.etree import ElementTree as ET
+        DefusedXmlException = ET.ParseError
+    ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+          "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships"}
+    pic = "{http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing}pic"
+    rel_ns = "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship"
+
+    def resolve(base: str, target: str) -> str:
+        if target.startswith("/"):
+            return target.lstrip("/")
+        parts = base.rsplit("/", 1)[0].split("/")
+        for seg in target.split("/"):
+            if seg == "..":
+                parts.pop()
+            elif seg not in ("", "."):
+                parts.append(seg)
+        return "/".join(parts)
+
+    def rels_of(z, part: str) -> list:
+        d, _, f = part.rpartition("/")
+        name = f"{d}/_rels/{f}.rels"
+        return list(ET.fromstring(z.read(name)).iter(rel_ns)) if name in z.namelist() else []
+
+    counts: dict[str, int] = {}
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = set(z.namelist())
+            wb = ET.fromstring(z.read("xl/workbook.xml"))
+            rels = {r.get("Id"): r.get("Target") for r in ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))}
+            for sh in wb.findall("m:sheets/m:sheet", ns):
+                target = rels.get(sh.get("{%s}id" % ns["r"]), "")
+                part = resolve("xl/workbook.xml", target)
+                if part not in names:
+                    continue
+                n = 0
+                for r in rels_of(z, part):
+                    if r.get("Type", "").endswith("/drawing"):
+                        drawing = resolve(part, r.get("Target", ""))
+                        if drawing in names:
+                            n += sum(1 for _ in ET.fromstring(z.read(drawing)).iter(pic))
+                counts[sh.get("name")] = n
+    except (KeyError, ET.ParseError, zipfile.BadZipFile, DefusedXmlException):
+        pass
+    return counts
+
+
+def count_dropped(ws, pictures: dict[str, int] | None = None) -> dict[str, int]:
     """How many of each feature the format does not carry sit on this sheet (SPEC §12)."""
-    return {"charts": len(getattr(ws, "_charts", ())), "images": len(getattr(ws, "_images", ())),
+    return {"charts": len(getattr(ws, "_charts", ())),
+            "images": max(len(getattr(ws, "_images", ())), (pictures or {}).get(ws.title, 0)),
             "pivot tables": len(getattr(ws, "_pivots", ())),
             "conditional formats": sum(len(cf.rules) for cf in ws.conditional_formatting),
             "hyperlinks": sum(1 for row in ws.iter_rows() for c in row if c.hyperlink is not None)}
@@ -493,6 +550,7 @@ def load_pair(path: str | Path):
     path = str(path)
     fwb, vwb = openpyxl.load_workbook(path), openpyxl.load_workbook(path, data_only=True)
     vwb._cellprose_empty = _empty_string_results(path)  # formulas that calculated to "" (read as None by openpyxl)
+    fwb._cellprose_pictures = _picture_counts(path)     # openpyxl skips pictures when Pillow is missing
     return fwb, vwb
 
 
