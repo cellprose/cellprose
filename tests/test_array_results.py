@@ -1,6 +1,7 @@
 """Missing and empty results of array formulas: recalculation, the text, the read back, and the JS writer."""
 import shutil
 import subprocess
+import time
 import zipfile
 from pathlib import Path
 
@@ -99,6 +100,32 @@ def test_a_missing_array_result_does_not_read_back_as_text(tmp_path):
     assert cellprose.dumps(out, recalc="never").split("---\n", 2)[2] == body
     typed = cellprose.load(text.replace("\n2|2|?\n", "\n2|2|'?\n"))
     assert typed.sheets[0].cells[(2, 2)].value == "?"
+
+
+@pytest.mark.parametrize("written, value", [("?", None), ("'?", "?"), ("4", 4)])
+def test_a_loose_array_member_reads_back(written, value):
+    text = f"---\ncellprose: 0.3\n---\n\n# Sheet: S\n\n```cells\nB1: 1\nB5: {written}\nD5: ?\n```\n\n```arrays\nB1:B5 = A1:A5\n```\n"
+    cells = cellprose.load(text).sheets[0].cells
+    assert (cells[(5, 2)].value if (5, 2) in cells else None) == value
+    assert cells[(5, 4)].value == "?"                       # not in an array
+
+
+def test_reading_many_missing_array_results_is_not_quadratic():
+    """One missing result in each of 10,000 arrays reads about as fast as the same table with every result."""
+    n = 10_000
+    arrays = "\n".join(f"B{r}:C{r} = A{r}*2" for r in range(1, n + 1))
+
+    def read(result):
+        rows = "\n".join(f"{r}|{r}|1|{result}" for r in range(1, n + 1))
+        text = (f"---\ncellprose: 0.3\n---\n\n# Sheet: S\n\n## A1:C{n}\n\n#|A|B|C\n-|-|-|-\n{rows}\n\n"
+                f"```arrays\n{arrays}\n```\n")
+        start = time.perf_counter()
+        cells = cellprose.load(text).sheets[0].cells
+        return time.perf_counter() - start, len(cells)
+
+    full, missing = min(read("1") for _ in range(3)), min(read("?") for _ in range(3))
+    assert (full[1], missing[1]) == (3 * n, 2 * n)
+    assert missing[0] < 8 * full[0]
 
 
 @pytest.mark.skipif(not soffice(), reason="LibreOffice is not installed")

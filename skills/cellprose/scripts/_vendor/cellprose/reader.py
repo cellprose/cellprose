@@ -160,6 +160,7 @@ class Cell:
     array_ref: str | None = None    # set on the anchor of an array formula: the range it fills
     shown: object = None            # a formula cell's displayed result (used for external-link formulas only)
     shown_error: bool = False
+    _bare: bool = field(default=False, repr=False, compare=False)   # written as a bare `?`: no result, if an array computes it
 
 
 @dataclass
@@ -172,7 +173,6 @@ class Sheet:
     names: dict[str, str] = field(default_factory=dict)
     comments: dict[tuple[int, int], str] = field(default_factory=dict)
     validations: list[tuple[str, str, str | None, str, str | None]] = field(default_factory=list)  # range, type, operator, f1, f2
-    _missing: set[tuple[int, int]] = field(default_factory=set, init=False, repr=False, compare=False)  # grid cells written `?`
 
 
 @dataclass
@@ -536,9 +536,7 @@ def _read_table(sheet: Sheet, rows: list[str], first_line: int, wb: Workbook, ba
             except ParseError as e:
                 raise ParseError(str(e), k) from None
             if v is not None:
-                sheet.cells[(r, c)] = Cell(value=v, error=err)
-            if raw == "?":
-                sheet._missing.add((r, c))
+                sheet.cells[(r, c)] = Cell(value=v, error=err, _bare=raw == "?")
 
 
 def _read_block(wb: Workbook, sheet: Sheet | None, kind: str, body, n: int) -> None:
@@ -616,7 +614,7 @@ def _read_block(wb: Workbook, sheet: Sheet | None, kind: str, body, n: int) -> N
                 fmt = ("hh:mm:ss" if isinstance(v, dt.time) else
                        "yyyy-mm-dd" if isinstance(v, dt.datetime) and v.time() == dt.time(0) else
                        "yyyy-mm-dd hh:mm:ss" if isinstance(v, dt.datetime) else "General")
-                sheet.cells[(r, c)] = Cell(value=v, error=err, number_format=fmt)
+                sheet.cells[(r, c)] = Cell(value=v, error=err, number_format=fmt, _bare=rest == "?")
     elif kind == "merges":
         # openpyxl builds one MergedCell per merged cell, so an unbounded range (A1:XFD1048576) exhausts memory
         # on save. Bound it like every other range, and bound the merged area of the whole file.
@@ -633,14 +631,14 @@ def _read_block(wb: Workbook, sheet: Sheet | None, kind: str, body, n: int) -> N
             if not line.strip():
                 continue
             rng, formula = _split_assign(line, k)
-            anchor = sheet.cells.setdefault(_cells_in(rng, k)[0], Cell())
+            positions = _cells_in(rng, k)
+            anchor = sheet.cells.setdefault(positions[0], Cell())
             anchor.shown, anchor.shown_error = anchor.value, anchor.error
             anchor.formula, anchor.value, anchor.array_ref = formula, None, rng
-            c1, r1, c2, r2 = range_boundaries(rng)
-            for pos in [p for p in sheet._missing if r1 <= p[0] <= r2 and c1 <= p[1] <= c2]:
-                sheet._missing.discard(pos)                 # a missing result of the array, not the text "?"
-                if sheet.cells[pos].formula is None:
-                    del sheet.cells[pos]
+            for pos in positions:
+                cell = sheet.cells.get(pos)
+                if cell is not None and cell._bare and cell.formula is None:
+                    del sheet.cells[pos]                    # a missing result of the array, not the text "?"
     elif kind == "comments":
         for k, line in body:
             if not line.strip():
