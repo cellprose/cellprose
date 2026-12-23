@@ -32,13 +32,13 @@ const lean = Object.values(run.addendum.views).flatMap((v) => v.verdicts);
       <p class="lede">A pre-registered run on {{ rw.workbooks }} real-world and {{ sb.workbooks }} SpreadsheetBench held-out workbooks (reported separately) and four models. The protocol, code and data were frozen and their digest posted before the first call.</p></div>
     <div class="stats">
       <div class="stat"><b>{{ cellproseAcc('realworld') }}%</b>
-        <span>accuracy with Cellprose in one call on the {{ rw.workbooks }} real-world workbooks, against {{ baselineAcc('realworld', 'csv') }}% for CSV and {{ baselineAcc('realworld', 'markitdown') }}% for MarkItDown</span></div>
+        <span>mean score (partial credit, averaged over questions) with Cellprose in one call on the {{ rw.workbooks }} real-world workbooks, against {{ baselineAcc('realworld', 'csv') }}% for CSV and {{ baselineAcc('realworld', 'markitdown') }}% for MarkItDown</span></div>
       <div class="stat"><b>{{ range(rw.arms.filter((a) => a.arm === 'agent_xlsx').map((a) => a.turns)) }}</b>
-        <span>turns an agent with a shell needs on the same workbooks ({{ baselineAcc('realworld', 'agent_xlsx') }}% accuracy). Cellprose in the prompt answers in one call, within about 0.5 to 3.8 points of it per model (GPT-6 Luna 93.8% against 97.6%)</span></div>
+        <span>turns an agent with a shell needs on the same workbooks ({{ baselineAcc('realworld', 'agent_xlsx') }}% mean score). Cellprose in the prompt answers in one call, within about 0.5 to 3.8 points of it per model (GPT-6 Luna 93.8% against 97.6%)</span></div>
       <div class="stat"><b>{{ range(mid.map((v) => v.ratio), 2) }}×</b>
         <span>MarkItDown's cost per correct answer; a win in {{ wins(mid) }} of {{ mid.length }} model-and-corpus pairs</span></div>
     </div>
-    <p class="muted small">{{ all.length }} pre-registered comparisons: {{ wins(all) }} wins, {{ all.filter((v) => v.verdict === 'loss').length }} losses, the rest no difference. Against agents that open the <code>.xlsx</code> with a shell, cost is mostly no difference. Every number has its limits <a href="#limits">below</a>.</p>
+    <p class="muted small">{{ all.length }} pre-registered comparisons: {{ wins(all) }} wins, {{ all.filter((v) => v.verdict === 'loss').length }} losses, the rest no difference. These are the main study comparisons across two workbook sets, with {{ run.repeats }} repeats. Inconclusive comparisons did not meet the decision rule for a win or loss, which includes a score gate for wins. Against agents that open the <code>.xlsx</code> with a shell, cost is mostly no difference. Every number has its limits <a href="#limits">below</a>.</p>
   </LiveBlock>
 
   <LiveBlock id="scorecost" win="Score vs cost.xls">

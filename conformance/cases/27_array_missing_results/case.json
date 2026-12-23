@@ -1,0 +1,12 @@
+{
+ "title": "Array results: a missing one is `?` inside a grid, a cached empty string is an empty cell",
+ "spec": "§6.5",
+ "write": {
+  "input": "workbook.json",
+  "expected": "expected.sheet.md"
+ },
+ "read": {
+  "input": "expected.sheet.md",
+  "expected": "decoded.json"
+ }
+}

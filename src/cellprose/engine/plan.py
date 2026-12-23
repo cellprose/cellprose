@@ -134,12 +134,28 @@ def _check(q, result):
     return None
 
 
-def solve(complete, path, m, qs, budget: int = 6000, max_rounds: int = 2) -> dict:
+_DIRECT_ERROR = "a direct answer is not accepted in strict mode; run an operation on the workbook (value, calc, query, ...)"
+_LITERAL_ERROR = "this operation supplied no workbook evidence. Strict mode requires workbook evidence"
+
+
+def _source(op, used: set, out, err) -> str:
+    """Where an answer came from: "model" (a direct answer, unchecked), "literal" (the engine ran it, but it read no
+    workbook cell, e.g. calc 99 or 2+2) or "computed" (it read at least one workbook cell and the result is known)."""
+    if execute.is_direct(op):
+        return "model"
+    return "computed" if used and out is not None and not err else "literal"
+
+
+def _strict_error(kind: str) -> str | None:
+    return {"model": _DIRECT_ERROR, "literal": _LITERAL_ERROR}.get(kind)
+
+
+def solve(complete, path, m, qs, budget: int = 6000, max_rounds: int = 2, strict: bool = False) -> dict:
     t0 = time.perf_counter()
     sl = focused(path, m, [q["q"] for q in qs], budget=budget)
     slice_s = time.perf_counter() - t0
     calls, trace = [], []
-    answers, pending = {}, {}
+    answers, pending, sources = {}, {}, {}
     res = complete(SYSTEM, round1_prompt(sl.text, qs))
     calls.append(res)
     plan = parse(res.text)
@@ -148,14 +164,19 @@ def solve(complete, path, m, qs, budget: int = 6000, max_rounds: int = 2) -> dic
         if op is None:
             pending[q["id"]] = (None, "no plan was given")
             continue
-        out, err = execute.run(m, op)
+        used: set = set()
+        out, err = execute.run(m, op, used)
+        kind = _source(op, used, out, err)
+        err = err or (_strict_error(kind) if strict else None)
         err = err or (None if out is None else _check(q, out))
         trace.append({"round": 1, "q": q["id"], "op": json.dumps(op, default=str)[:300],
-                      "result": json.dumps(out, default=str)[:200], "error": err})
+                      "result": json.dumps(out, default=str)[:200], "error": err, "source": kind,
+                      "evidence": sorted(used)[:20], "evidence_cells": len(used)})
         if err:
             pending[q["id"]] = (op, err)
         else:
             answers[q["id"]] = out
+            sources[q["id"]] = kind
     rounds = 1
     if pending and max_rounds > 1:
         need = {"ranges": [], "find": []}
@@ -175,11 +196,16 @@ def solve(complete, path, m, qs, budget: int = 6000, max_rounds: int = 2) -> dic
             op = plan2.get(q["id"])
             if op is None:
                 continue
-            out, err = execute.run(m, op)
+            used = set()
+            out, err = execute.run(m, op, used)
+            kind = _source(op, used, out, err)
+            err = err or (_strict_error(kind) if strict else None)
             err = err or (None if out is None else _check(q, out))
             trace.append({"round": 2, "q": q["id"], "op": json.dumps(op, default=str)[:300],
-                          "result": json.dumps(out, default=str)[:200], "error": err})
+                          "result": json.dumps(out, default=str)[:200], "error": err, "source": kind,
+                          "evidence": sorted(used)[:20], "evidence_cells": len(used)})
             if not err:
                 answers[q["id"]] = out
-    return {"answers": answers, "calls": calls, "trace": trace, "rounds": rounds, "slice_tokens": sl.tokens,
+                sources[q["id"]] = kind
+    return {"answers": answers, "sources": sources, "calls": calls, "trace": trace, "rounds": rounds, "slice_tokens": sl.tokens,
             "slice_seconds": slice_s, "engine_seconds": time.perf_counter() - t0 - slice_s}

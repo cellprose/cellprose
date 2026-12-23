@@ -3,10 +3,85 @@ server), and the git helpers `textconv`, `pre-commit` and `git-setup`."""
 from __future__ import annotations
 
 import argparse
+import os
+import stat
 import sys
+import tempfile
 from pathlib import Path
 
 from . import ParseError, __version__, dumps, load_file
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    """True when both paths name one file: `..` segments, symlinks, hard links and (where the filesystem folds case) case."""
+    try:
+        if a.exists() and b.exists():
+            return os.path.samefile(a, b)
+    except OSError:
+        pass
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def _plan(files: list[Path], output: Path | None, derive, *, overwrite: bool) -> list[tuple[Path, Path]]:
+    """Pair each input with its output and check every pair before anything is written, so a batch either starts
+    clean or does nothing. Refuses: an output that is one of the inputs (never allowed, even with --overwrite); two
+    inputs with the same output; an existing output unless `overwrite`."""
+    pairs = [(f, output or derive(f)) for f in files]
+    for f, out in pairs:
+        for g in files:
+            if _same_file(out, g):
+                raise FileExistsError(f"{out} is also an input file ({g}); refusing to write over it")
+    for i, (f, out) in enumerate(pairs):
+        for g, other in pairs[:i]:
+            if _same_file(out, other):
+                raise FileExistsError(f"{g} and {f} would both write {out} (same output); rename one or pass -o for each run")
+    if not overwrite:
+        for f, out in pairs:
+            if os.path.lexists(out):
+                raise FileExistsError(f"{out} already exists, so {f} was not decoded; nothing was written. "
+                                      "Write somewhere new with -o NEW.xlsx, or pass --overwrite to replace it")
+    return pairs
+
+
+def _atomic(out: Path, write, *, overwrite: bool) -> None:
+    """Build the file beside `out` under a temporary name, then move it into place, so a failure part-way leaves any
+    existing `out` as it was. Without `overwrite` the move fails if `out` appeared in the meantime."""
+    fd, tmp_name = tempfile.mkstemp(prefix=".cellprose-", suffix=out.suffix or ".tmp", dir=out.resolve().parent)
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        write(tmp)
+        umask = os.umask(0)
+        os.umask(umask)
+        mode = 0o666 & ~umask
+        if overwrite:
+            try:
+                existing = out.lstat().st_mode
+            except FileNotFoundError:
+                pass
+            else:
+                if stat.S_ISREG(existing):
+                    mode = existing & 0o777
+        os.chmod(tmp, mode)
+        if overwrite:
+            os.replace(tmp, out)
+        else:
+            try:
+                os.link(tmp, out)           # fails if `out` exists
+            except FileExistsError:
+                raise FileExistsError(f"{out} already exists, so nothing was written there") from None
+            except OSError:                 # filesystem without hard links: reserve the name exclusively, then replace our own placeholder
+                try:
+                    os.close(os.open(out, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666))
+                except FileExistsError:
+                    raise FileExistsError(f"{out} already exists, so nothing was written there") from None
+                try:
+                    os.replace(tmp, out)
+                except BaseException:
+                    out.unlink(missing_ok=True)
+                    raise
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -20,6 +95,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {e}", file=sys.stderr)
     except subprocess.CalledProcessError as e:
         print(f"error: {' '.join(map(str, e.cmd))} failed: {(e.stderr or '').strip()}", file=sys.stderr)
+    except FileExistsError as e:
+        print(f"error: {e}", file=sys.stderr)
     except (OSError, ValueError, KeyError, RuntimeError, zipfile.BadZipFile, InvalidFileException) as e:     # missing file, zip bomb, bad zip, undecodable text
         print(f"error: {type(e).__name__}: {e}", file=sys.stderr)
     return 1
@@ -39,6 +116,9 @@ def _main(argv: list[str] | None = None) -> int:
     d = sub.add_parser("decode", help="write .sheet.md files as .xlsx")
     d.add_argument("files", nargs="+", type=Path)
     d.add_argument("-o", "--output", type=Path, help="output file (one input only)")
+    d.add_argument("--overwrite", action="store_true",
+                   help="replace an output that already exists (never allowed for an input file). Without it, decode refuses, "
+                        "so `decode model.sheet.md` cannot replace the model.xlsx it came from")
     d.add_argument("--recalc", choices=["auto", "always", "never"], default="never",
                    help="pass the result through LibreOffice so formulas have cached values (it may rewrite formats)")
     c = sub.add_parser("check", help="validate .sheet.md files without writing anything")
@@ -54,6 +134,7 @@ def _main(argv: list[str] | None = None) -> int:
     k.add_argument("questions", nargs="+")
     k.add_argument("--model", default="anthropic:claude-haiku-5-5", help="anthropic:<model> or openai:<model> (needs that SDK and its API key)")
     k.add_argument("--json", action="store_true", help="machine-readable output, including the operations that ran")
+    k.add_argument("--strict", action="store_true", help="only answers computed from workbook cells are returned (refuses the model's own answers and literal-only results)")
     u = sub.add_parser("audit", help="list typed-in overrides, broken formula patterns, hard-coded literals and errors (no model call)")
     u.add_argument("file", type=Path)
     sub.add_parser("pre-commit", help="write and stage a .sheet.md beside each staged .xlsx (used by the git hook)")
@@ -81,13 +162,15 @@ def _main(argv: list[str] | None = None) -> int:
         import json
         from .engine import ask
         from .engine.providers import get_provider
-        res = ask(a.file, a.questions, get_provider(a.model))
+        res = ask(a.file, a.questions, get_provider(a.model), strict=a.strict)
         if a.json:
             print(json.dumps({"answers": res.answers, "model_calls": res.rounds, "input_tokens": res.input_tokens,
-                              "output_tokens": res.output_tokens, "operations": res.trace}, indent=2, default=str))
+                              "output_tokens": res.output_tokens, "sources": res.sources, "operations": res.trace}, indent=2, default=str))
         else:
             for q in res.questions:
-                print(f"{q['q']}\n  {res.answers.get(q['id'], '(no answer: the plan failed twice; try a stronger model or ask differently)')}")
+                note = {"model": "  [model's own answer, not computed from the workbook]",
+                        "literal": "  [computed from numbers in the plan; no workbook cell was read]"}.get(res.sources.get(q["id"]), "")
+                print(f"{q['q']}\n  {res.answers.get(q['id'], '(no answer: the plan failed twice; try a stronger model or ask differently)')}{note}")
             print(f"({res.rounds} model call(s), {res.input_tokens} input / {res.output_tokens} output tokens)", file=sys.stderr)
         return 0
     if a.cmd == "audit":
@@ -144,10 +227,11 @@ def _main(argv: list[str] | None = None) -> int:
         if a.output and len(a.files) > 1:
             p.error("-o works with a single input file")
         status = 0
-        for f in a.files:
-            out = a.output or f.with_name(f.name.removesuffix(".sheet.md").removesuffix(".cellprose.md").removesuffix(".md") + ".xlsx")
+        stem = lambda f: f.with_name(f.name.removesuffix(".sheet.md").removesuffix(".cellprose.md").removesuffix(".md") + ".xlsx")
+        for f, out in _plan(a.files, a.output, stem, overwrite=a.overwrite):
             try:
-                load_file(f).to_xlsx(out, recalc=a.recalc)
+                wb = load_file(f)
+                _atomic(out, lambda tmp: wb.to_xlsx(tmp, recalc=a.recalc), overwrite=a.overwrite)
             except ParseError as e:
                 print(f"{f}: {e}", file=sys.stderr)
                 status = 1
@@ -157,13 +241,15 @@ def _main(argv: list[str] | None = None) -> int:
 
     if a.output and len(a.files) > 1 and str(a.output) != "-":
         p.error("-o works with a single input file")
-    for f in a.files:
+    to_stdout = bool(a.output and str(a.output) == "-")
+    # An existing sidecar is regenerated on purpose (that is what encode is for); a workbook never is.
+    pairs = [(f, None) for f in a.files] if to_stdout else _plan(a.files, a.output, lambda f: f.with_suffix(".sheet.md"), overwrite=True)
+    for f, out in pairs:
         text = dumps(f, sheets=a.sheet, cell_range=a.cell_range, max_rows=a.max_rows, recalc=a.recalc)
-        if a.output and str(a.output) == "-":
+        if to_stdout:
             sys.stdout.write(text)
             continue
-        out = a.output or f.with_suffix(".sheet.md")
-        out.write_text(text, encoding="utf-8", newline="\n")
+        _atomic(out, lambda tmp: tmp.write_text(text, encoding="utf-8", newline="\n"), overwrite=True)
         print(f"{f} -> {out}", file=sys.stderr)
     return 0
 

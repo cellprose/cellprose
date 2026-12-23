@@ -66,7 +66,7 @@ def test_sidecar_uses_an_existing_cellprose_md(tmp_path):
 
 def test_old_package_name_forwards_to_cellprose():
     code = ("import warnings; warnings.simplefilter('ignore'); import sheetmark, sheetmark.reader as r, cellprose;"
-            "assert sheetmark.dumps is cellprose.dumps and r.SUPPORTED == ('0.2', '0.3')")
+            "assert sheetmark.dumps is cellprose.dumps and r.SUPPORTED == ('0.2', '0.3', '0.4')")
     shim = ROOT / "packaging" / "sheetmark-shim" / "src"
     r = subprocess.run([sys.executable, "-c", code], env={"PYTHONPATH": str(shim), "PATH": ""}, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr

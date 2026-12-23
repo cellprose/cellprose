@@ -34,7 +34,8 @@ def test_js_writer_reads_an_xlsx_as_the_python_writer_does(tmp_path):
     assert js.stdout.decode("utf-8") == dumps(path, recalc="never")
 
 
-def test_js_writer_matches_python_on_empty_string_results(tmp_path):
+@pytest.mark.parametrize("stored", [True, False])         # False: `t="str"` with no <v>, so there is no result
+def test_js_writer_matches_python_on_empty_string_results(tmp_path, stored):
     import zipfile
     import openpyxl
     raw, path = tmp_path / "raw.xlsx", tmp_path / "empty.xlsx"
@@ -48,11 +49,13 @@ def test_js_writer_matches_python_on_empty_string_results(tmp_path):
             if name == "xl/worksheets/sheet1.xml":
                 for coord in ("B1", "E5"):
                     data = data.replace(f'<c r="{coord}"><f>'.encode(), f'<c r="{coord}" t="str"><f>'.encode())
+                if not stored:
+                    data = data.replace(b"<v></v>", b"").replace(b"<v />", b"").replace(b"<v/>", b"")
             zout.writestr(name, data)
     js = subprocess.run([NODE, str(ENCODE), str(path)], capture_output=True, check=True).stdout.decode("utf-8")
     py = dumps(path, recalc="never")
     assert js.split("---\n", 2)[2] == py.split("---\n", 2)[2]   # (front matter differs by `source:`)
-    assert '# ""' in js
+    assert ('# ""' if stored else "# ?") in js
 
 
 def test_js_writer_matches_python_on_comments_validation_and_dropped_features(tmp_path):

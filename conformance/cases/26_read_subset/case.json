@@ -1,0 +1,8 @@
+{
+ "title": "A reader decodes a subset-profile file to its cells; the marker and a scoped name of a written sheet change nothing",
+ "spec": "\u00a73",
+ "read": {
+  "input": "input.sheet.md",
+  "expected": "decoded.json"
+ }
+}

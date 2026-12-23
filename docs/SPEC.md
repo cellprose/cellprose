@@ -2,7 +2,7 @@
 
 *Working name. File extensions: `.sheet.md` (the default a writer uses) and `.cellprose.md`. A reader treats the two identically, and a writer writes whichever name it is given.*
 
-> Status: v0.3. A v0.3 reader also reads v0.2 files (§3). This file defines the format that `src/cellprose/writer.py` writes and `src/cellprose/reader.py` reads. The format decisions and the evidence behind them are in [DESIGN.md](DESIGN.md). Every example below is a test fixture in `tests/golden/spec/`, and `tests/test_spec.py` fails if an example here differs from its fixture or if the writer stops producing it byte for byte.
+> Status: v0.3 for full and compact files, v0.4 for subset files. Current readers also read v0.2 files (§3). This file defines the format that `src/cellprose/writer.py` writes and `src/cellprose/reader.py` reads. The format decisions and the evidence behind them are in [DESIGN.md](DESIGN.md). Every example below is a test fixture in `tests/golden/spec/`, and `tests/test_spec.py` fails if an example here differs from its fixture or if the writer stops producing it byte for byte.
 
 Cellprose is a plain-text format for spreadsheet workbooks. It is written to be read by language models and humans, diffed with git, and converted back to `.xlsx` without losing values or formulas.
 
@@ -79,14 +79,14 @@ Note: the first field of each table row is its row number, not a cell; column A 
 ```yaml
 ---
 cellprose: 0.3
-profile: compact          # only when rows were elided (§9)
+profile: compact          # only when rows were elided (§9); `subset` when only some sheets or a cell range were written
 source: model.xlsx        # informational; written by the CLI, omitted in the fixtures
 note: '...'               # informational, single-quoted
 ---
 ```
 
-- `cellprose` — spec version. Required, and always the first key. A writer writes `0.3`. A reader MUST reject a version it does not support; a v0.3 reader supports `0.3` and `0.2`. The format was called Sheetmark before v0.3, and files written then carry the key `sheetmark:` instead of `cellprose:`. A reader MUST accept either key with the same meaning; a writer writes `cellprose`. The two differ only in the grid (§5.2) and in the array-formula block (§8): v0.2 rows have an outer pipe on both sides, and v0.2 has no `arrays` block.
-- `profile` — absent means the file is complete (`full`). `compact` means rows were left out (§9); a reader MUST NOT turn a compact file back into a workbook.
+- `cellprose` — spec version. Required, and always the first key. A writer writes `0.3` for full and compact files and `0.4` for the subset profile. A reader MUST reject a version it does not support. A reader that supports `0.4` MUST require `profile: subset` for that version and use the same grid syntax as `0.3`. The format version is separate from the package version: a package release such as 0.4.1 writes format `0.3` for full and compact files and format `0.4` for subsets. Format `0.4` means format 0.3's syntax with `profile: subset` required and no workbook reconstruction; a full or compact file labeled `0.4` is invalid and a reader MUST reject it. A future full format with incompatible changes MUST take a new version number. The format was called Sheetmark before v0.3, and files written then carry the key `sheetmark:` instead of `cellprose:`. A reader MUST accept either key with the same meaning; a writer writes `cellprose`. The two differ only in the grid (§5.2) and in the array-formula block (§8): v0.2 rows have an outer pipe on both sides, and v0.2 has no `arrays` block.
+- `profile` — absent means the file is complete (`full`). `compact` means rows were left out (§9); a reader MUST NOT turn a compact file back into a workbook. `subset` means the writer was asked for only some sheets or one cell range (so other sheets and cells exist but are not here); a reader MUST NOT turn a subset file into a workbook either, but MAY read it. A file that is both elided and a subset says `compact`. A writer that emits `profile: subset` MUST use version `0.4` so readers limited to `0.3` reject it. Current readers still accept legacy `0.3` subset files for review and refuse reconstruction. Historical readers can still turn a legacy `0.3` subset into an incomplete workbook, so re-export it from the original workbook when possible; an old partial export with no `profile` line cannot be told apart from a complete one by the file alone.
 - `source`, `note` — informational. `note` explains `?` cells (§5.3), data-table formulas written as values (§12) and dropped features (§12). Readers ignore both.
 - A writer that emits a `note` uses these texts, in this order and joined by `; `, so the bytes stay canonical (§10):
   1. `? = formula with no cached value; open and save in Excel or LibreOffice to compute`
@@ -178,11 +178,11 @@ The grid is a GFM table without outer pipes and without padding. The header row 
 | Time of day | `HH:MM:SS` | `09:05:00` |
 | Error | the Excel error literal | `#DIV/0!`, `#N/A`, `#REF!` |
 | Formula with no cached value | `?` | `?` |
-| Formula whose result is the empty string | nothing between the pipes (`""` after `# ` in a `cells` block) | `\|\|` |
+| Formula whose result is the empty string | nothing between the pipes (`""` in a `cells` block) | `\|\|` |
 | Text | as is, after the escaping below | `Revenue` |
 
 - **Typed-in values are exact.** Numbers that are not formula results are written in full.
-- **Formula results are rounded to 6 significant figures** (`1515987.648` → `1515990`, `0.2466666667` → `0.246667`). Exponent notation is used only below `1e-4` or from `1e15`. The rounded value is for reading; a reader recomputes formulas, so nothing is lost on a round trip. An integer-valued result is written as an integer.
+- **Formula results are rounded to 6 significant figures** (`1515987.648` → `1515990`, `0.2466666667` → `0.246667`). An exact halfway case rounds to the even digit (`123456.5` → `123456`, `123457.5` → `123458`, and the same for negatives), as C's `%.6g` does. Exponent notation is used only below `1e-4` or from `1e15`. The rounded value is for reading; a reader recomputes formulas, so nothing is lost on a round trip. An integer-valued result is written as an integer.
 - **Date-times are ISO whatever the cell's number format.** A date-time at midnight is written as a date. A cell holding a date has its format listed in a `formats` block, so the display format survives.
 - **A formula that calculated to the empty string (`""`) is written as an empty cell**, not `?`. It has a cached value, so it adds no `note:` and needs no recalculation. The `formulas` block still lists the formula, which is what tells it from an empty cell.
 - **`?` means the workbook had no cached value for that formula.** This is normal for files written by code. Opening and saving the workbook in a spreadsheet app fills them in (`cellprose encode` can do it with LibreOffice).
@@ -404,6 +404,10 @@ B1:B2 = A1:A2*2
 
 - Each line is `RANGE = FORMULA`, one per array, in row-major order of the range's top-left cell. The range is the whole array; a single-cell array is written as one address (`H10 = SUM(A1:A2)`).
 - The formula belongs to the top-left cell. A reader gives that cell the array formula and leaves the other cells of the range as the values the grid shows, which is how a workbook stores them. Results are written like other formula results (rounded to 6 significant figures, `?` when there is none).
+- **A cell of the array with no cached result is written `?` inside a grid**, whether the workbook stores the cell without a value or leaves it out. A result that is the empty string is an empty cell, as in §5.3. Region detection (§4) does not change: a cell with no result, or with an empty one, is not a non-empty cell unless it is the top-left cell. So a missing result outside every region is not written, however large the array is.
+- The first `note:` text (§3) is in the front matter when any cell of an array has no cached result, written or not. For a subset, only the cells inside the selection count.
+- A top-left cell that is loose is written in the `cells` block as a value (`B1: 4`), `B1: ?` when it has no cached result, and `B1: ""` when its result is the empty string.
+- A reader leaves a cell of the array that shows a bare `?` without a value. The text `?` is written `'?` (§5.3).
 - Excel's dynamic-array formulas (`FILTER`, `SORT`, spilled ranges) are stored in the workbook as array formulas over the range they filled, so they come through the same way. Writing one back gives an ordinary array formula; Excel shows it with braces and no longer spills it.
 - A reader that does not know the block ignores it with a warning (§2) and still sees the results as typed values.
 

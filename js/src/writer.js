@@ -42,8 +42,19 @@ function shortest(x) {
 }
 
 // A number that is a formula's cached result: 6 significant figures (§5.3). Exponent form below 1e-4, as %.6g spells it.
+// Exact halfway cases round to the even digit, as C's %.6g and Python do; toPrecision rounds them away from zero.
+function toPrecision6(x) {
+  const [mant, exp] = Math.abs(x).toExponential(100).split('e');
+  const digits = mant.replace('.', '');
+  if (digits[6] === '5' && /^0*$/.test(digits.slice(7)) && Number(digits[5]) % 2 === 0) {
+    const v = Number(`${digits[0]}.${digits.slice(1, 6)}e${exp}`);          // keep the 6 digits, drop the tie
+    return x < 0 ? -v : v;
+  }
+  return Number(x.toPrecision(6));
+}
+
 function resultText(x) {
-  const r = Number(x.toPrecision(6));
+  const r = toPrecision6(x);
   if (Math.abs(r) >= 1e-4) return Number.isInteger(r) ? intText(r) : String(r);
   const [mant, exp] = x.toExponential(5).split('e');
   const m = mant.includes('.') ? mant.replace(/0+$/, '').replace(/\.$/, '') : mant;
@@ -227,6 +238,19 @@ class Cover {
   }
 }
 
+// True when the array over a..b computes a cell that has no cached result, stored without a value or left out of the file.
+// A range with more cells than the sheet stores has a gap, so a huge one is never listed.
+function hasArrayGap(sheet, a, b) {
+  if ((posRow(b) - posRow(a) + 1) * (posCol(b) - posCol(a) + 1) > sheet.cells.size) return true;
+  for (let r = posRow(a); r <= posRow(b); r++) {
+    for (let c = posCol(a); c <= posCol(b); c++) {
+      const cell = sheet.cells.get(posKey(r, c));
+      if (!cell || !hasValue(cell)) return true;
+    }
+  }
+  return false;
+}
+
 function dumpsWorkbook(wb, options = {}) {
   const maxRows = options.maxRows || null;
   const warnings = [];
@@ -256,6 +280,7 @@ function dumpsWorkbook(wb, options = {}) {
       if (typeof cell.array !== 'string') continue;
       const [a, b = a] = cell.array.split(':').map(parseAddress);
       inArray.add(a, b);
+      missing = missing || hasArrayGap(sheet, a, b);
       arrayLines.push(`${cell.array} = ${cell.f}`);
     }
 
@@ -276,8 +301,11 @@ function dumpsWorkbook(wb, options = {}) {
         const out = [];
         for (let c = c1; c <= c2; c++) {
           const cell = cells.get(posKey(r, c));
-          if (!cell) out.push('');
-          else if (cell.array === true) {
+          if (!cell) {
+            // A cell of an array: a stored "" is an empty cell, no stored result is `?` (§6.5).
+            const stored = sheet.cells.get(posKey(r, c));
+            out.push(inArray.has(posKey(r, c)) && !(stored && hasValue(stored)) ? '?' : '');
+          } else if (cell.array === true) {
             // §12: no syntax for data-table formulas; the cached value is written as a typed value.
             tables.push(`${sheet.name}!${colName(c)}${r}`);
             if (hasValue(cell)) out.push(valueText(cell, false));
@@ -285,10 +313,7 @@ function dumpsWorkbook(wb, options = {}) {
               out.push('?');
               missing = true;
             }
-          } else if (typeof cell.array === 'string' && !hasValue(cell)) {
-            out.push('?');
-            missing = true;
-          } else if (inArray.has(posKey(r, c))) out.push(valueText(cell, true));
+          } else if (inArray.has(posKey(r, c))) out.push(hasValue(cell) ? valueText(cell, true) : '?');
           else if (cell.f !== undefined && !hasValue(cell)) {
             out.push('?');
             missing = true;
@@ -332,11 +357,10 @@ function dumpsWorkbook(wb, options = {}) {
           tables.push(`${sheet.name}!${addr}`);
           body.push(`${addr}: ${hasValue(cell) ? valueText(cell, false) : '?'}`);
         } else if (typeof cell.array === 'string') {
-          body.push(`${addr}: ${hasValue(cell) ? valueText(cell, true) : '?'}`);
-          if (!hasValue(cell)) missing = true;
+          body.push(`${addr}: ${hasValue(cell) ? (cell.v === '' ? '""' : valueText(cell, true)) : '?'}`);
         } else if (cell.f !== undefined) {
           body.push(`${addr} = ${cell.f}  # ${hasValue(cell) ? (cell.v === '' ? '""' : valueText(cell, true)) : '?'}`);
-        } else body.push(`${addr}: ${valueText(cell, false)}`);
+        } else body.push(`${addr}: ${valueText(cell, inArray.has(posKey(r, c)))}`);
         if (cell.fmt && cell.fmt !== 'General') formats.set(posKey(r, c), cell.fmt);
       }
       body.push('```', '');

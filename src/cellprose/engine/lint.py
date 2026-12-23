@@ -153,16 +153,15 @@ def empty_refs(m: WorkbookModel) -> list[dict]:
 
 def unused_inputs(m: WorkbookModel, limit: int = 200) -> list[dict]:
     """Typed numbers in a row or column that also holds formulas, that no formula reads."""
-    deps = m.dependents_index
     g = _grid(m)
     out = []
     for sh, cells in g.items():
         rows_with_f = {r for (r, c), a in cells.items() if a in m.formulas}
         cols_with_f = {c for (r, c), a in cells.items() if a in m.formulas}
         for (r, c), a in sorted(cells.items()):
-            if a in m.formulas or not is_num(m.values.get(a)) or a in deps:
+            if not m.is_typed_number(a):
                 continue
-            if r in rows_with_f or c in cols_with_f:
+            if (r in rows_with_f or c in cols_with_f) and not m.is_read(a):
                 out.append({"kind": "unused_input", "cell": a, "severity": "low",
                             "detail": f"typed {m.values[a]!r} that no formula reads"})
                 if len(out) >= limit:

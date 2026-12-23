@@ -168,3 +168,31 @@ def test_huge_array_range_is_not_enumerated(tmp_path):
     p = tmp_path / "arr.xlsx"
     wb.save(p)
     assert "A1:XFD1048576 = 1" in dumps(p, recalc="never")
+
+
+@pytest.mark.parametrize("rng", ["A1:XFD1048576", "A1:ZZ99999", "nonsense"])
+def test_huge_merge_range_is_rejected_before_it_reaches_openpyxl(rng):
+    with pytest.raises(reader.ParseError):
+        reader.load(HEAD + f"```merges\n{rng}\n```\n")
+
+
+def test_merged_area_of_a_whole_file_is_bounded(monkeypatch):
+    monkeypatch.setattr(reader, "MAX_RANGE_CELLS", 8)
+    first = HEAD + "```merges\nA1:B2\n```\n"
+    second = first + "\n# Sheet: Other\n\n```merges\nA1:B2\n```\n"
+    wb = reader.load(second)
+    assert len(wb.sheets) == 2 and all(sheet.merges == ["A1:B2"] for sheet in wb.sheets)
+    third = second + "\n# Sheet: Extra\n\n```merges\nA1:A2\n```\n"
+    with pytest.raises(reader.ParseError, match="8 cells in total"):
+        reader.load(third)
+
+
+def test_normal_merge_still_loads():
+    wb = reader.load(HEAD + "```merges\nA1:B2\n```\n")
+    assert wb.sheets[0].merges == ["A1:B2"]
+
+
+@pytest.mark.parametrize("rng, message", [("A3:A1", "reversed"), ("A0:B1", "outside the worksheet")])
+def test_invalid_merge_bounds_are_rejected(rng, message):
+    with pytest.raises(reader.ParseError, match=message):
+        reader.load(HEAD + f"```merges\n{rng}\n```\n")

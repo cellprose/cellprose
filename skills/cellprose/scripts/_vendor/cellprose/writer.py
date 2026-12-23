@@ -38,6 +38,7 @@ from openpyxl.utils import range_boundaries
 from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 
 VERSION = "0.3"
+SUBSET_VERSION = "0.4"
 # SPEC §3.1 (revision 0.3.1): the first field of every table row is its row number. Haiku 5.5 counted that field as column A
 # and answered one column too far right (experiments/E31). The legend costs about 28 tokens.
 LEGEND_A = "Note: the first field of each table row is its row number, not a cell; column A is the second field."
@@ -110,6 +111,30 @@ def array_cells(ws) -> set[tuple[int, int]]:
                 c1, r1, c2, r2 = range_boundaries(c.value.ref)
                 out.update((r, k) for r in range(r1, r2 + 1) for k in range(c1, c2 + 1))
     return out
+
+
+def has_array_gap(vwb, ws, bounds=None) -> bool:
+    """True when an array formula on `ws` (inside `bounds`) computes a cell that has no cached result, stored in the
+    file or left out of it. A range with more cells than the sheet stores has a gap, so a huge one is never listed."""
+    stored = vwb[ws.title]._cells
+    empty = getattr(vwb, "_cellprose_empty", ())
+    for row in ws.iter_rows():
+        for a in row:
+            if not is_array_anchor(a):
+                continue
+            c1, r1, c2, r2 = range_boundaries(a.value.ref or a.coordinate)
+            if bounds:
+                c1, r1, c2, r2 = max(c1, bounds[0]), max(r1, bounds[1]), min(c2, bounds[2]), min(r2, bounds[3])
+            if c1 > c2 or r1 > r2:
+                continue
+            if (c2 - c1 + 1) * (r2 - r1 + 1) > len(stored) + len(empty):
+                return True
+            for r in range(r1, r2 + 1):
+                for c in range(c1, c2 + 1):
+                    x = stored.get((r, c))
+                    if (x is None or x.value is None) and (ws.title, f"{L(c)}{r}") not in empty:
+                        return True
+    return False
 
 
 def array_lines(ws, bounds=None) -> list[str]:
@@ -218,6 +243,7 @@ class Options:
     elided: list[str] = field(default_factory=list)
     dropped_tables: list[str] = field(default_factory=list)   # data-table cells written as a value
     legend: bool = True                    # the row-number legend after the front matter (SPEC §3.1)
+    elided_regions: list[tuple[str, int, int, int, int]] = field(default_factory=list)  # sheet, first/last row and column
 
 
 def _in_range(r, c, bounds):
@@ -240,6 +266,7 @@ def dumps_workbook(fwb, vwb, opts: Options | None = None) -> str:
             continue
         vws = vwb[fws.title]
         in_array = array_cells(fws)
+        missing_values = missing_values or has_array_gap(vwb, fws, bounds)
         body += [f"# Sheet: {quote_sheet(fws.title)}", ""]
         meta = []
         if fws.sheet_state != "visible":
@@ -276,9 +303,8 @@ def dumps_workbook(fwb, vwb, opts: Options | None = None) -> str:
                         continue
                     if is_array_anchor(fc) or (r, c) in in_array:   # an array's results are formula results (rounded)
                         shown = None if isinstance(vc.value, ArrayFormula) else vc.value
-                        if shown is None and is_array_anchor(fc):
-                            cells.append("?")
-                            missing_values = True
+                        if shown is None:
+                            cells.append("" if _is_empty_result(vwb, fws, fc.coordinate) else "?")
                         else:
                             cells.append(fmt_value(shown, computed=True, error=vc.data_type == "e"))
                         continue
@@ -299,6 +325,7 @@ def dumps_workbook(fwb, vwb, opts: Options | None = None) -> str:
                 body += ["```elided", f"rows: {hidden_rows[0]}-{hidden_rows[-1]}  # {len(hidden_rows)} rows not shown",
                          "```", ""]
                 opts.elided.append(f"{fws.title}!{hidden_rows[0]}-{hidden_rows[-1]}")
+                opts.elided_regions.append((fws.title, hidden_rows[0], hidden_rows[-1], c1, c2))
             fcells = {(r, c): fws.cell(row=r, column=c).value for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)
                       if is_formula_cell(fws.cell(row=r, column=c))}
             if fcells:
@@ -316,10 +343,11 @@ def dumps_workbook(fwb, vwb, opts: Options | None = None) -> str:
                 if is_table_cell(fc):
                     opts.dropped_tables.append(f"{fws.title}!{fc.coordinate}")
                     body.append(f"{L(c)}{r}: {fmt_value(vc.value, error=vc.data_type == 'e')}")
-                elif is_array_anchor(fc) or (r, c) in in_array:
+                elif is_array_anchor(fc) or ((r, c) in in_array and not is_formula_cell(fc)):
                     shown = None if isinstance(vc.value, ArrayFormula) else vc.value
-                    body.append(f"{L(c)}{r}: " + ("?" if shown is None else fmt_value(shown, computed=True, error=vc.data_type == "e")))
-                    missing_values = missing_values or shown is None
+                    text = '""' if _is_empty_result(vwb, fws, fc.coordinate) else "?" if shown is None else \
+                        fmt_value(shown, computed=True, error=vc.data_type == "e")
+                    body.append(f"{L(c)}{r}: {text}")
                 elif is_formula_cell(fc):
                     shown = '""' if _is_empty_result(vwb, fws, fc.coordinate) else "?" if vc.value is None else fmt_value(vc.value, computed=True, error=vc.data_type == "e")
                     body.append(f"{L(c)}{r} = {fc.value[1:]}  # {shown}")
@@ -348,16 +376,20 @@ def dumps_workbook(fwb, vwb, opts: Options | None = None) -> str:
             dropped[k] = dropped.get(k, 0) + n
     # a name with no target (LibreOffice leaves `_xlfn_*` placeholders like this) names nothing: it is left out
     names = sorted((n, d.attr_text) for n, d in fwb.defined_names.items() if d.attr_text)
-    local = sorted((ws.title, n, d.attr_text) for ws in fwb.worksheets for n, d in ws.defined_names.items() if d.attr_text)
+    local = sorted((ws.title, n, d.attr_text) for ws in fwb.worksheets for n, d in ws.defined_names.items()
+                   if d.attr_text and (not opts.sheets or ws.title in opts.sheets))      # a name scoped to a sheet that is not written has no sheet to live on
     if names or local:
         body += ["# Names", "", "```names", *[f"{n} = {t}" for n, t in names],
                  *[f"{s}!{n} = {t}" for s, n, t in local], "```", ""]
     if opts.dropped_tables:
         warnings.warn(f"data-table formulas are not supported; wrote their cached values as typed values: "
                       f"{', '.join(opts.dropped_tables)}", stacklevel=2)
-    head = ["---", f"cellprose: {VERSION}"]
+    subset = (opts.sheets or opts.cell_range) and not opts.elided
+    head = ["---", f"cellprose: {SUBSET_VERSION if subset else VERSION}"]
     if opts.elided:
         head.append("profile: compact")
+    elif opts.sheets or opts.cell_range:
+        head.append("profile: subset")
     if opts.source:
         head.append(f"source: {opts.source}")
     notes = []
@@ -400,10 +432,11 @@ def validation_lines(ws) -> list[str]:
 
 
 def _empty_string_results(path: str) -> set[tuple[str, str]]:
-    """(sheet title, A1 address) of formula cells whose cached result is the empty string.
+    """(sheet title, A1 address) of cells whose cached formula result is the empty string: formula cells, and the other
+    cells of an array formula, which hold a result but no formula.
 
     openpyxl reads such a cached value (`t="str"` with an empty `<v>`) as None, the same as a formula that was never
-    calculated, so they are found in the sheet XML."""
+    calculated, so they are found in the sheet XML. A cell with no `<v>` at all has no cached result, whatever its type."""
     import zipfile
     try:
         from defusedxml import DefusedXmlException
@@ -425,10 +458,10 @@ def _empty_string_results(path: str) -> set[tuple[str, str]]:
                 if part not in z.namelist():
                     continue
                 for c in ET.fromstring(z.read(part)).iter("{%s}c" % ns["m"]):
-                    if c.get("t") != "str" or c.find("m:f", ns) is None:
+                    if c.get("t") != "str":
                         continue
                     v = c.find("m:v", ns)
-                    if v is None or not (v.text or ""):
+                    if v is not None and not v.text:
                         found.add((sh.get("name"), c.get("r")))
     except (KeyError, ET.ParseError, zipfile.BadZipFile, DefusedXmlException):
         pass
@@ -464,12 +497,13 @@ def load_pair(path: str | Path):
 
 
 def _is_empty_result(vwb, ws, coord: str) -> bool:
-    """True when the formula at `coord` calculated to the empty string."""
+    """True when the formula at `coord`, or the array formula that computes it, calculated to the empty string."""
     return vwb[ws.title][coord].value == "" or (ws.title, coord) in getattr(vwb, "_cellprose_empty", ())
 
 
 def needs_recalc(path: str | Path) -> bool:
-    """True when some formula cell has no cached value (typical for files written by code, not Excel)."""
+    """True when some formula cell, or some cell of an array formula, has no cached value (typical for files written by
+    code, not Excel)."""
     fwb, vwb = load_pair(path)
     for ws in fwb.worksheets:
         vws = vwb[ws.title]
@@ -477,6 +511,8 @@ def needs_recalc(path: str | Path) -> bool:
             for c in row:
                 if is_formula_cell(c) and vws[c.coordinate].value is None and not _is_empty_result(vwb, ws, c.coordinate):
                     return True
+        if has_array_gap(vwb, ws):
+            return True
     return False
 
 

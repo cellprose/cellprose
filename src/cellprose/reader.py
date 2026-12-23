@@ -23,7 +23,7 @@ from openpyxl.utils import column_index_from_string, range_boundaries
 from openpyxl.utils import get_column_letter as L
 
 LEGEND_PREFIX = "Note: the first field of each table row is its row number, not a cell;"
-SUPPORTED = ("0.2", "0.3")     # 0.2 grids have outer pipes on every row, 0.3 grids have none
+SUPPORTED = ("0.2", "0.3", "0.4")     # 0.2 grids have outer pipes on every row, 0.3 grids have none
 NUMBER = re.compile(r"^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$")
 DATETIME = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2}))?$")
 TIME = re.compile(r"^(\d{2}):(\d{2}):(\d{2})$")
@@ -160,6 +160,7 @@ class Cell:
     array_ref: str | None = None    # set on the anchor of an array formula: the range it fills
     shown: object = None            # a formula cell's displayed result (used for external-link formulas only)
     shown_error: bool = False
+    _bare: bool = field(default=False, repr=False, compare=False)   # written as a bare `?`: no result, if an array computes it
 
 
 @dataclass
@@ -180,11 +181,17 @@ class Workbook:
     names: dict[str, str] = field(default_factory=dict)
     meta: dict[str, str] = field(default_factory=dict)      # front matter
     warnings: list[str] = field(default_factory=list)
+    _merged_cells: int = field(default=0, init=False, repr=False, compare=False)
 
     def sheet(self, name: str) -> Sheet:
         return next(s for s in self.sheets if s.name == name)
 
     def to_openpyxl(self):
+        """The workbook as openpyxl objects. Refused for a subset file: it holds only some sheets or cells, and an
+        incomplete workbook must not come out of any public route (to_xlsx, the CLI and this method all end here)."""
+        if self.meta.get("profile") == "subset":
+            raise CompactProfileError("subset files hold only some sheets or cells of the workbook and cannot be converted "
+                                      "back to a workbook; encode the whole workbook, or keep the original .xlsx", 2)
         from openpyxl import Workbook as XlWorkbook
         from openpyxl.comments import Comment
         from openpyxl.worksheet.formula import ArrayFormula
@@ -355,15 +362,31 @@ def _check_budget(wb: "Workbook", n: int) -> None:
         raise ParseError(f"file defines more than {MAX_CELLS} cells", n)
 
 
-def _cells_in(rng: str, n: int):
+def _range_bounds(rng: str, n: int) -> tuple[int, int, int, int]:
+    """Validate a worksheet rectangle without listing its cells."""
     try:
         c1, r1, c2, r2 = range_boundaries(rng)
     except Exception:
         raise ParseError(f"bad range {rng!r}", n) from None
     if None in (c1, r1, c2, r2):
         raise ParseError(f"bad range {rng!r}", n)
-    if r2 > MAX_ROW or c2 > MAX_COL:
+    if not all(1 <= r <= MAX_ROW for r in (r1, r2)) or not all(1 <= c <= MAX_COL for c in (c1, c2)):
         raise ParseError(f"range {rng!r} is outside the worksheet", n)
+    if r1 > r2 or c1 > c2:
+        raise ParseError(f"range {rng!r} has reversed worksheet bounds", n)
+    return c1, r1, c2, r2
+
+
+def _range_area(rng: str, n: int) -> int:
+    c1, r1, c2, r2 = _range_bounds(rng, n)
+    area = (r2 - r1 + 1) * (c2 - c1 + 1)
+    if area > MAX_RANGE_CELLS:
+        raise ParseError(f"range {rng!r} covers more than {MAX_RANGE_CELLS} cells", n)
+    return area
+
+
+def _cells_in(rng: str, n: int):
+    c1, r1, c2, r2 = _range_bounds(rng, n)
     if (r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS:
         raise ParseError(f"range {rng!r} covers more than {MAX_RANGE_CELLS} cells", n)
     return [(r, c) for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]
@@ -415,6 +438,8 @@ def load(text: str) -> Workbook:
     version = wb.meta.get("cellprose") or wb.meta.get("sheetmark")      # `sheetmark:` is the key of files written before the rename
     if version not in SUPPORTED:
         raise ParseError(f"unsupported cellprose version {version!r}; this reader handles {', '.join(SUPPORTED)}", 2)
+    if version == "0.4" and wb.meta.get("profile") != "subset":
+        raise ParseError("Cellprose 0.4 requires profile: subset", 2)
     bare = version != "0.2"
     if wb.meta.get("profile") == "compact":
         raise CompactProfileError("compact-profile files omit rows and cannot be converted back to a workbook", 2)
@@ -511,7 +536,7 @@ def _read_table(sheet: Sheet, rows: list[str], first_line: int, wb: Workbook, ba
             except ParseError as e:
                 raise ParseError(str(e), k) from None
             if v is not None:
-                sheet.cells[(r, c)] = Cell(value=v, error=err)
+                sheet.cells[(r, c)] = Cell(value=v, error=err, _bare=raw == "?")
 
 
 def _read_block(wb: Workbook, sheet: Sheet | None, kind: str, body, n: int) -> None:
@@ -589,17 +614,31 @@ def _read_block(wb: Workbook, sheet: Sheet | None, kind: str, body, n: int) -> N
                 fmt = ("hh:mm:ss" if isinstance(v, dt.time) else
                        "yyyy-mm-dd" if isinstance(v, dt.datetime) and v.time() == dt.time(0) else
                        "yyyy-mm-dd hh:mm:ss" if isinstance(v, dt.datetime) else "General")
-                sheet.cells[(r, c)] = Cell(value=v, error=err, number_format=fmt)
+                sheet.cells[(r, c)] = Cell(value=v, error=err, number_format=fmt, _bare=rest == "?")
     elif kind == "merges":
-        sheet.merges += [line.strip() for _, line in body if line.strip()]
+        # openpyxl builds one MergedCell per merged cell, so an unbounded range (A1:XFD1048576) exhausts memory
+        # on save. Bound it like every other range, and bound the merged area of the whole file.
+        for k, line in body:
+            if not line.strip():
+                continue
+            area = _range_area(line.strip(), k)
+            wb._merged_cells += area
+            if wb._merged_cells > MAX_RANGE_CELLS:
+                raise ParseError(f"merged ranges cover more than {MAX_RANGE_CELLS} cells in total", k)
+            sheet.merges.append(line.strip())
     elif kind == "arrays":
         for k, line in body:
             if not line.strip():
                 continue
             rng, formula = _split_assign(line, k)
-            anchor = sheet.cells.setdefault(_cells_in(rng, k)[0], Cell())
+            positions = _cells_in(rng, k)
+            anchor = sheet.cells.setdefault(positions[0], Cell())
             anchor.shown, anchor.shown_error = anchor.value, anchor.error
             anchor.formula, anchor.value, anchor.array_ref = formula, None, rng
+            for pos in positions:
+                cell = sheet.cells.get(pos)
+                if cell is not None and cell._bare and cell.formula is None:
+                    del sheet.cells[pos]                    # a missing result of the array, not the text "?"
     elif kind == "comments":
         for k, line in body:
             if not line.strip():

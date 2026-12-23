@@ -63,6 +63,18 @@ operation above except `need`, at most 50 a call) and returns the results, with 
 - Values are the ones stored in the file. A file saved without cached values is recalculated with LibreOffice when
   `soffice` is on the path, and `whatif` always needs it.
 - The store is a pickle cache in your user directory. Do not point `CELLPROSE_CACHE` at a folder other people can write.
+- Explicit calculation, typed-cell, and query ranges use a one-million-cell operation budget. A calculation with
+  multiple ranges shares that budget across them. Narrow the requested ranges if the operation refuses.
+- Dependency tracing indexes single-cell references directly. It expands at most 250,000 additional entries from
+  multi-cell ranges across the workbook and keeps the remaining ranges as rectangles, which it finds by position.
+- `inputs` lists every typed number the cell depends on, with no size limit.
+- Tracing follows array formulas: every cell of the array counts as computed by the formula in its first cell, and an
+  array cell with no stored result is reported as missing, not read as a blank. A result is empty text only when the
+  file stores it (an empty `<v>`); a text-typed cell without one is missing. For an array too large to list, the
+  dependents name only its cells that hold a value or that a formula refers to directly.
+  Tracing does not follow Excel data tables (`{=TABLE(...)}`).
+- Strict-mode calculations require at least one numeric workbook input. Blank cells skipped by aggregates supply no
+  evidence, while a stored zero counts as a numeric input.
 - Operations do not cover pivot tables, charts, conditional formatting, `INDIRECT` or `OFFSET` resolution.
 
 ## Evidence

@@ -247,6 +247,10 @@ def write_cells(path: str, edits: list[dict[str, Any]], output_path: str | None 
         raise ValueError("Use either output_path or overwrite, not both")
     dst = src if overwrite else _resolve(output_path, must_exist=False) if output_path else \
         src.with_name(f"{src.stem}.edited{src.suffix}")
+    if not overwrite and (dst == src or (dst.exists() and os.path.samefile(dst, src))):
+        # _resolve() follows symlinks and `..`, so an explicit output_path that names the original arrives here as
+        # dst == src; hard links share the inode. All of them need the explicit overwrite=true.
+        raise ValueError("output_path is the original file; pass overwrite=true (without output_path) to replace the original on purpose")
     if dst.suffix.lower() != src.suffix.lower():
         raise ValueError(f"The output must stay a {src.suffix} file, like the original (macros and formats differ by container)")
     if not edits:
@@ -345,6 +349,7 @@ def audit_workbook(path: str, check: str | None = None, sheet: str | None = None
     return "\n".join(out)
 
 
+REVISION_LEN = 12          # hex characters of the content digest that workbook_slice prints and run_plan checks
 MAX_PLAN_OPS = 50
 
 
@@ -371,26 +376,30 @@ def _run_plan_description() -> str:
             "workbook_slice first with the questions word for word, then send ONE run_plan with an operation for every "
             "question that needs computing, tracing or more than one or two numbers, and answer from the results. "
             f"`plan` maps your own ids (q1, q2, ...) to one operation each, at most {MAX_PLAN_OPS}. Returns JSON "
-            '{id: result}, or {id: {"error": message}} for an operation that failed.\n' + _plan_ops())
+            '{id: result}, or {id: {"error": message}} for an operation that failed. To pin the workbook, call '
+            'workbook_slice with with_revision=true and pass the revision it prints as `revision`: the call is refused if the file '
+            'changed, and the result then also has a "_revision" key.\n' + _plan_ops())
 
 
 @server.tool(description=_slice_description(), annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 @_user_errors
-def workbook_slice(path: str, questions: list[str]) -> str:
-    from .engine import _model
+def workbook_slice(path: str, questions: list[str], with_revision: bool = False) -> str:
+    from .engine import snapshot
     from .engine.context import focused
     qs = [str(q).strip() for q in questions or [] if str(q).strip()]
     if not qs:
         raise ValueError("Give at least one question, word for word")
     p = _resolve(path)
-    return focused(p, _model(p), qs, budget=6000).text
+    with snapshot(p) as (snap, m):          # the slice text and the token below come from the same bytes
+        text = focused(snap, m, qs, budget=6000).text
+        return f"revision: {m.sha256[:REVISION_LEN]}\n" + text if with_revision else text
 
 
 @server.tool(description=_run_plan_description(), annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 @_user_errors
-def run_plan(path: str, plan: dict[str, Any]) -> str:
+def run_plan(path: str, plan: dict[str, Any], revision: str | None = None) -> str:
     import json
-    from .engine import _model, execute
+    from .engine import execute, snapshot
     if isinstance(plan, str):
         try:
             plan = json.loads(plan)
@@ -400,34 +409,47 @@ def run_plan(path: str, plan: dict[str, Any]) -> str:
         raise ValueError("`plan` must be an object of id -> operation")
     if len(plan) > MAX_PLAN_OPS:
         raise ValueError(f"At most {MAX_PLAN_OPS} operations per plan (got {len(plan)}); split it into several calls")
+    if revision is not None:
+        if not isinstance(revision, str) or not re.fullmatch(rf"[0-9a-f]{{{REVISION_LEN}}}", revision):
+            raise ValueError(f"`revision` must be the {REVISION_LEN}-character token workbook_slice printed "
+                             f"(with_revision=true), copied exactly; got {revision!r}")
+        reserved = [k for k in plan if str(k).startswith("_")]
+        if reserved:
+            raise ValueError(f"Operation ids starting with '_' are reserved when a revision is given: {reserved}")
     p = _resolve(path)
-    m = _model(p)
-    out: dict[str, Any] = {}
-    for k, op in plan.items():
-        if not isinstance(op, dict) or "op" not in op:
-            out[str(k)] = {"error": 'each operation is an object with an "op", like {"op": "value", "cell": "Sheet1!B5"}'}
-            continue
-        res, err = execute.run(m, op)
-        out[str(k)] = {"error": err} if err else res
+    with snapshot(p) as (snap, m):          # every operation, what-if recalculation included, reads these bytes
+        if revision is not None and m.sha256[:REVISION_LEN] != revision:
+            raise ValueError(f"The workbook changed since the slice was made (slice revision {revision}, "
+                             f"file now {m.sha256[:REVISION_LEN]}). Ask for a new slice and write the plan again.")
+        out: dict[str, Any] = {"_revision": revision} if revision is not None else {}
+        for k, op in plan.items():
+            if not isinstance(op, dict) or "op" not in op:
+                out[str(k)] = {"error": 'each operation is an object with an "op", like {"op": "value", "cell": "Sheet1!B5"}'}
+                continue
+            res, err = execute.run(m, op)
+            out[str(k)] = {"error": err} if err else res
     return json.dumps(out, default=str)
 
 
 @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
 @_user_errors
-def ask_workbook(path: str, questions: list[str], model: str | None = None) -> str:
+def ask_workbook(path: str, questions: list[str], model: str | None = None, strict: bool = False) -> str:
     """Answer questions about a workbook in one model call: a small Cellprose slice goes to `model`
     ("anthropic:<model>" or "openai:<model>"; default $CELLPROSE_MODEL), which writes a plan of exact operations,
     and the engine runs the plan on the whole workbook. Needs that provider's SDK and API key in the server's
-    environment. Cheapest on many questions about one workbook; ask them together."""
+    environment. Cheapest on many questions about one workbook; ask them together.
+    `sources` says per question whether the answer was "computed" by the engine or written directly by the model
+    ("literal" (computed from numbers in the plan, no workbook cell read) or "model" (written by the model, not checked).
+    strict=true returns only "computed" answers and abstains otherwise."""
     import json
     from .engine import ask
     from .engine.providers import get_provider
     spec = model or os.environ.get("CELLPROSE_MODEL")
     if not spec:
         raise ValueError("Give a model (e.g. anthropic:claude-haiku-5-5) or set CELLPROSE_MODEL")
-    res = ask(_resolve(path), questions, get_provider(spec))
-    return json.dumps({"answers": [res.answers.get(q["id"]) for q in res.questions], "model_calls": res.rounds,
-                       "operations": res.trace}, default=str)
+    res = ask(_resolve(path), questions, get_provider(spec), strict=strict)
+    return json.dumps({"answers": [res.answers.get(q["id"]) for q in res.questions], "sources": [res.sources.get(q["id"]) for q in res.questions],
+                       "model_calls": res.rounds, "operations": res.trace}, default=str)
 
 
 def main() -> None:

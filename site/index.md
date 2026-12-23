@@ -65,7 +65,7 @@ titleTemplate: Excel and spreadsheet format for LLMs
 
 <LiveBlock id="benchmark" win="Benchmark Results.xls">
   <div class="sec-head"><div class="eyebrow">Benchmark</div><h2>Close to agent accuracy, in one call.</h2>
-    <p class="lede">Accuracy on 30 real-world workbooks, by how the model got the workbook. Cellprose in the prompt answers in one call; the shell agents take several turns and are somewhat more accurate on some models.</p></div>
+    <p class="lede">Mean score (partial credit on list answers, not exact-match) on 30 real-world workbooks, by how the model got the workbook. Cellprose in the prompt answers in one call; the shell agents take several turns and are somewhat more accurate on some models.</p></div>
   <RunChart />
 </LiveBlock>
 

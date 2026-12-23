@@ -4,7 +4,7 @@
 
 A suite for proving that an independent **writer** (workbook → `.sheet.md`) or **reader** (`.sheet.md` → cells) follows [`docs/SPEC.md`](../docs/SPEC.md) byte for byte. It is language-neutral: the kit is JSON and text files, and the checker runs your implementation as a program.
 
-26 cases cover escaping, fill ranges and overrides, formula-result rounding, region detection, merges, names, sheet states, loose-cell formats, array-formula fallback, and reader-side rejection. Cases 01–06 are the spec's own examples (identical to `tests/golden/spec/`); the rest are new.
+29 cases cover escaping, fill ranges and overrides, formula-result rounding (including exact halfway ties), region detection, merges, names, sheet states, loose-cell formats, array-formula fallback, and reader-side rejection. Cases 01–06 are the spec's own examples (identical to `tests/golden/spec/`); the rest are new.
 
 ## Run it
 
@@ -23,9 +23,9 @@ Pass either flag or both. The checker appends one path to each command:
 
 Useful options: `--list` (show cases), `--only 07 08` (run some, by id or prefix), `-v` (full diffs), `--validate` (check the kit itself). Exit status is 0 when every check passes, 1 when any fails.
 
-A passing writer produces identical bytes for all 19 writer cases. A passing reader decodes 23 files to the expected cells and rejects the 2 it must reject (the compact-profile file and the unsupported version). One of the 23 has an unknown block that the reader must ignore with a warning.
+A passing writer produces identical bytes for all 20 writer cases. A passing reader decodes 25 files to the expected cells and rejects the 2 it must reject (the compact-profile file and the unsupported version). One of the 25 has an unknown block that the reader must ignore with a warning.
 
-The JavaScript writer in [`js/`](../js/README.md) passes all 19 writer cases:
+The JavaScript writer in [`js/`](../js/README.md) passes all 20 writer cases:
 
 ```bash
 python conformance/check.py --encoder "node js/bin/cellprose-encode.js"
@@ -76,7 +76,7 @@ cases/<id>/
   - `t` marks a value JSON cannot carry: `"date"` (`2026-10-07`), `"datetime"` (`2026-10-07T14:30:05`), `"time"` (`09:05:00`), or `"error"` (`#DIV/0!`; `v` is the literal). A `datetime` at midnight is a date.
   - `f` is a formula, without the leading `=`. Then `v` is its **cached result** (the number the spreadsheet app last computed); the writer must round and format it as the spec says. A formula without `v` has no cached value and is written `?`. The kit's cached values are given, not computed, so some are not what the formula would really return.
   - `fmt` is the number format; absent means `General`.
-  - `array` (e.g. `"B1:B2"`) with `f` marks the anchor of an array formula (§6.5). Other cells of the array's range are listed as ordinary cells with their cached results.
+  - `array` (e.g. `"B1:B2"`) with `f` marks the anchor of an array formula (§6.5). Other cells of the array's range are listed as ordinary cells with their cached results: `"v": ""` is a cached empty string, and a cell that is not listed has no cached result.
 - **`options.max_rows`:** write the compact profile for regions longer than this many rows, keeping the last 3 (§9).
 - **`names`** at the top level are workbook-level defined names.
 

@@ -31,7 +31,6 @@ import math
 import re
 import statistics
 
-from openpyxl.utils import range_boundaries
 
 from . import engine, lint
 from .model import WorkbookModel, addr, is_num, parse_addr
@@ -50,10 +49,12 @@ def _ref_regex(m: WorkbookModel):
     return re.compile(r"(?<![A-Za-z0-9_])((?:" + "|".join(alts) + r")!\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?)")
 
 
-def _cells(m: WorkbookModel, ref: str) -> list[str]:
+def _cells(m: WorkbookModel, ref: str, limit: int) -> list[str]:
     ref = ref.strip()
     if ":" in ref.split("!")[-1]:
-        return engine.expand_range(m, ref)
+        return engine.expand_range(m, ref, limit=limit)
+    if limit < 1:
+        raise OpError("calculation exceeds its cell budget")
     return [m.norm(ref)]
 
 
@@ -114,22 +115,48 @@ class _Pow(ast.NodeTransformer):
         return node
 
 
-def calc(m: WorkbookModel, expr: str):
+def _require_known(m: WorkbookModel, cells, what: str = "the result") -> None:
+    """A cell that is a never-calculated formula, an array owner without a cache, or a cached Excel error is an unknown,
+    not a blank or a zero: a total, count, filter or grouping over it would be silently wrong. Calculated empty strings,
+    numeric zero and true blanks are known and pass."""
+    bad = [(c, m.unknown(c)) for c in cells]
+    bad = [(c, why) for c, why in bad if why]
+    if bad:
+        more = f" and {len(bad) - 3} more" if len(bad) > 3 else ""
+        shown = ", ".join(f"{c} {why}" for c, why in bad[:3])
+        raise OpError(f"{shown}{more}, so {what} would be incomplete; recalculate the workbook (LibreOffice) or open "
+                      "and save it in Excel first, or fix the error")
+
+
+def calc(m: WorkbookModel, expr: str, used: set | None = None):
     e = expr.strip().lstrip("=")
     env = {}
+    remaining = engine.MAX_OPERATION_CELLS
 
     def sub(mm):
+        nonlocal remaining
         ref = mm.group(1)
         k = f"__r{len(env)}"
-        cells = _cells(m, ref)
+        cells = _cells(m, ref, remaining)
+        remaining -= len(cells)
+        _require_known(m, cells)
         if len(cells) == 1 and ":" not in ref.split("!")[-1]:
             v = m.values.get(cells[0])
             n = _num(v)
             if n is None:
                 raise OpError(f"{cells[0]} holds {v!r}, not a number")
             env[k] = n
+            if used is not None:
+                used.add(cells[0])
         else:
-            env[k] = [n for n in (_num(m.values.get(c)) for c in cells) if n is not None]
+            numbers = []
+            for cell in cells:
+                n = _num(m.values.get(cell))
+                if n is not None:
+                    numbers.append(n)
+                    if used is not None:
+                        used.add(cell)
+            env[k] = numbers
         return k
     e = _ref_regex(m).sub(sub, e)
     e = e.replace("^", "**")
@@ -161,7 +188,7 @@ def _table(m: WorkbookModel, table: str):
     if "!" in t:
         sh, body = t.replace("$", "").rsplit("!", 1)
         sh = m.resolve_sheet(sh)
-        c1, r1, c2, r2 = range_boundaries(body.upper())
+        c1, r1, c2, r2 = engine.checked_range(body)
         return sh, r1, c1, r2, c2
     sh = m.resolve_sheet(t)
     hi_r, hi_c = m.dims.get(sh, (1, 1))
@@ -190,13 +217,15 @@ def _match(v, op, x) -> bool:
     raise OpError(f"unknown operator {op!r}")
 
 
-def query(m: WorkbookModel, table: str, where=None, agg="sum", column=None, group_by=None, pick=None):
+def query(m: WorkbookModel, table: str, where=None, agg="sum", column=None, group_by=None, pick=None, used: set | None = None):
     sh, hr, c1, r2, c2 = _table(m, table)
+    used = set() if used is None else used
     heads = {}
     for c in range(c1, c2 + 1):
         v = m.values.get(addr(sh, hr, c))
         if isinstance(v, str):
             heads[" ".join(v.split()).lower()] = c
+    used.update(addr(sh, hr, c) for c in heads.values())
     if not heads:
         raise OpError(f"no header row at {sh}!{hr}; give the table as a range whose first row holds the headers")
 
@@ -209,12 +238,27 @@ def query(m: WorkbookModel, table: str, where=None, agg="sum", column=None, grou
             return cands[0]
         raise OpError(f"no column {name!r}; columns are {list(heads)}")
     conds = [(col(w[0]), w[1], w[2]) for w in (where or [])]
-    rows = [r for r in range(hr + 1, r2 + 1)
-            if all(_match(m.values.get(addr(sh, r, c)), op, x) for c, op, x in conds)]
+    rows, unsure = [], []
+    for r in range(hr + 1, r2 + 1):
+        pending, excluded = [], False       # an unknown cell matters only if no other condition excludes the row
+        for c, op, x in conds:
+            a = addr(sh, r, c)
+            used.add(a)
+            if m.unknown(a):
+                pending.append(a)
+            elif not _match(m.values.get(a), op, x):
+                excluded = True
+                break
+        if not excluded:
+            rows.append(r)
+            unsure += pending
+    _require_known(m, unsure, "the set of matching rows")
     agg = (agg or "sum").lower()
     cc = col(column) if column else None
 
     def aggregate(rs):
+        if cc is not None:
+            used.update(addr(sh, r, cc) for r in rs)
         if agg == "count":
             return len(rs)
         if cc is None:
@@ -222,6 +266,7 @@ def query(m: WorkbookModel, table: str, where=None, agg="sum", column=None, grou
         if agg in ("first", "value"):
             if not rs:
                 raise OpError("no row matches")
+            _require_known(m, [addr(sh, rs[0], cc)], "the value")
             return m.values.get(addr(sh, rs[0], cc))
         if agg == "address":
             if not rs:
@@ -229,6 +274,7 @@ def query(m: WorkbookModel, table: str, where=None, agg="sum", column=None, grou
             return addr(sh, rs[0], cc)
         if agg == "cells":
             return [addr(sh, r, cc) for r in rs]
+        _require_known(m, [addr(sh, r, cc) for r in rs])
         vals = [n for n in (_num(m.values.get(addr(sh, r, cc))) for r in rs) if n is not None]
         if not vals:
             raise OpError("no numeric values in the matching rows")
@@ -237,6 +283,8 @@ def query(m: WorkbookModel, table: str, where=None, agg="sum", column=None, grou
     if group_by:
         gc = col(group_by)
         groups: dict = {}
+        _require_known(m, [addr(sh, r, gc) for r in rows], "the groups")
+        used.update(addr(sh, r, gc) for r in rows)
         for r in rows:
             groups.setdefault(m.values.get(addr(sh, r, gc)), []).append(r)
         res = {k: aggregate(v) for k, v in groups.items()}
@@ -263,14 +311,14 @@ def whatif(m: WorkbookModel, set_: dict, read=None, changed=False):
     edits = {}
     for k, v in (set_ or {}).items():
         a = m.norm(k)
-        if a in m.formulas:
+        if m.is_formula(a):
             raise OpError(f"{a} holds a formula; set an input cell")
         edits[a] = v
     if not edits:
         raise OpError("whatif needs set: {cell: value}")
     after = engine._recalc_with(m.path, edits)
     if changed:
-        key = (str(m.path), m.sha256)
+        key = m.sha256
         if key not in engine._BASE:
             engine._BASE[key] = engine._recalc_with(m.path, None)
         base = engine._BASE[key]
@@ -283,8 +331,15 @@ def whatif(m: WorkbookModel, set_: dict, read=None, changed=False):
     return after.get(m.norm(read))
 
 
-def run(m: WorkbookModel, op: dict):
-    """(result, None) or (None, error message)."""
+def is_direct(op) -> bool:
+    """True for a bare answer the model wrote itself, not an operation the engine can run on the workbook."""
+    return not isinstance(op, dict) or ("answer" in op and "op" not in op)
+
+
+def run(m: WorkbookModel, op: dict, used: set | None = None):
+    """(result, None) or (None, error message). If `used` is given, the workbook cells the operation actually read
+    are added to it: an empty set after a successful run means the result came from literals, not from the workbook."""
+    used = set() if used is None else used
     try:
         if not isinstance(op, dict):
             return op, None                         # a bare answer
@@ -293,21 +348,32 @@ def run(m: WorkbookModel, op: dict):
         kind = str(op.get("op", "")).lower()
         if kind == "value":
             a = m.norm(op["cell"])
+            if m.unknown(a):
+                raise OpError(f"{a} {m.unknown(a)}, so it has no value to report")
             if a not in m.values:
                 raise OpError(f"{a} is empty")
+            used.add(a)
             v = m.values[a]
             return (v.isoformat()[:10] if hasattr(v, "isoformat") else v), None
         if kind == "calc":
-            return calc(m, str(op["expr"])), None
+            return calc(m, str(op["expr"]), used), None
         if kind == "query":
             return query(m, op["table"], op.get("where"), op.get("agg", "sum"), op.get("column"), op.get("group_by"),
-                         op.get("pick")), None
+                         op.get("pick"), used), None
+        if kind in ("precedents", "dependents", "inputs") and op.get("cell"):
+            used.add(m.norm(op["cell"]))
+        if kind == "typed" and op.get("range"):
+            used.update(engine.expand_range(m, op["range"]))
+        if kind == "whatif":
+            used.update(m.norm(k) for k in (op.get("set") or {}))
+            r = op.get("read")
+            used.update(m.norm(x) for x in (r if isinstance(r, list) else [r] if r else []))
         if kind == "precedents":
             return engine.precedents(m, op["cell"]), None
         if kind == "inputs":
             a = m.norm(op["cell"])
             sh = m.resolve_sheet(op["sheet"]) if op.get("sheet") else None
-            ins = [p for p in m.transitive_precedents(a) if m.is_typed_number(p) and (sh is None or p.startswith(sh + "!"))]
+            ins = [p for p in m.typed_inputs(a) if sh is None or p.startswith(sh + "!")]
             return engine.sort_cells(m, ins), None
         if kind == "dependents":
             return engine.dependents(m, op["cell"], bool(op.get("transitive", True))), None
@@ -316,7 +382,9 @@ def run(m: WorkbookModel, op: dict):
         if kind == "whatif":
             return whatif(m, op.get("set"), op.get("read"), bool(op.get("changed"))), None
         if kind == "audit":
-            return audit(m, op.get("sheet"), str(op.get("check", ""))), None
+            result = audit(m, op.get("sheet"), str(op.get("check", "")))
+            used.update(result)
+            return result, None
         if kind == "need":
             return None, "need"
         raise OpError(f"unknown op {kind!r}")
