@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cellprose demo</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<h1>Cellprose demo</h1>
+<p>Open an <code>.xlsx</code> workbook to see it as <a href="https://cellprose.com">Cellprose</a> text and how many tokens that takes next to CSV, Markdown and the raw file's XML. Everything runs in your browser: the file is not uploaded or stored.</p>
+<p><input type="file" id="file" accept=".xlsx,.xlsm"> Or try an example:
+<a href="#" data-example="03_pnl_quarterly">P&amp;L</a> · <a href="#" data-example="08_loan_schedule">loan schedule</a> · <a href="#" data-example="12_lookalike_drivers">look-alike drivers</a></p>
+<p id="busy" hidden>Working…</p><p id="err" role="alert"></p>
+<section id="result" hidden>
+<p id="size"></p>
+<table><thead><tr><th>Representation</th><th>Characters</th><th>Tokens</th><th>Tokens vs Cellprose</th></tr></thead><tbody id="tbody"></tbody></table>
+<p class="note">Tokens are counted with <code>o200k_base</code> (an OpenAI tokenizer) in your browser. Claude's tokenizer is not public, so Claude's counts differ. CSV and Markdown are naive values-only baselines with no formulas or formats; Cellprose carries formulas, formats, merges, names and comments, so it is often larger than CSV. "Raw .xlsx XML" is the text inside the zip. Fewer tokens is not the same as a cheaper correct answer: the benchmark's metric is cost per correct answer, and <a href="https://cellprose.com/benchmarks">cellprose.com/benchmarks</a> states what each figure was measured on and compared against.</p>
+<p id="warn"></p>
+<p><a id="dl" href="#">Download .sheet.md</a></p>
+<pre id="out"></pre>
+</section>
+<p class="note">Library: <code>pip install cellprose</code> or <code>npm install cellprose</code>. Source: <a href="https://github.com/cellprose/cellprose">github.com/cellprose/cellprose</a>. Examples are synthetic workbooks from the repository.</p>
+</main><script type="module" src="app.js"></script></body></html>
