@@ -18,14 +18,15 @@ TOKENIZER = "o200k_base"
 
 
 def _plain(v: float) -> str:
-    """A float to 10 significant figures as a plain decimal. `%.10g` switches to scientific notation from 1e10
-    (2.42057e+10), which a spreadsheet's own CSV export would not write and which costs more tokens."""
-    if v != v or v in (float("inf"), float("-inf")):
-        return str(v)
-    if v.is_integer() and abs(v) < 1e15:
+    """A float to 10 significant figures. `%.10g` switches to scientific notation from 1e10 (2.42057e+10), which a
+    spreadsheet's own CSV export would not write and which costs more tokens, so large numbers are written as plain
+    decimals. Tiny numbers keep `%.10g`'s notation (1.5e-07), which is the shorter form."""
+    if v.is_integer():
         return str(int(v))
-    d = Decimal("%.10g" % v)
-    return format(d.quantize(Decimal(1)) if d == d.to_integral_value() else d, "f")
+    s = "%.10g" % v
+    if "e+" not in s:
+        return s
+    return format(Decimal(s).quantize(Decimal(1)), "f")
 
 
 def _cell(v) -> str:

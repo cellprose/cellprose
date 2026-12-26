@@ -71,4 +71,4 @@ def test_large_numbers_are_plain_decimals(tmp_path):
     ws = wb.active
     ws.append([24205729120.5, 2962906703.91061, 1.5e-7, 0.1, 12345678901.0])
     wb.save(p)
-    assert stats.to_csv(p).splitlines()[1] == "24205729120,2962906704,0.00000015,0.1,12345678901"
+    assert stats.to_csv(p).splitlines()[1] == "24205729120,2962906704,1.5e-07,0.1,12345678901"
