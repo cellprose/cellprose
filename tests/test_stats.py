@@ -63,3 +63,12 @@ def test_ci_sample_baseline_covers_the_benchmark_workbooks():
     bench = Path(__file__).parent.parent / "benchmarks"
     base = json.loads((bench / "ci_baseline.json").read_text())["workbooks"]
     assert set(base) == {p.stem for p in (bench / "workbooks").glob("*.xlsx")}
+
+
+def test_large_numbers_are_plain_decimals(tmp_path):
+    p = tmp_path / "big.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append([24205729120.5, 2962906703.91061, 1.5e-7, 0.1, 12345678901.0])
+    wb.save(p)
+    assert stats.to_csv(p).splitlines()[1] == "24205729120,2962906704,1.5e-07,0.1,12345678901"

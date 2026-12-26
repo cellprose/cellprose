@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import io
+from decimal import Decimal
 from pathlib import Path
 
 from . import dumps
@@ -16,13 +17,25 @@ from .writer import load_pair
 TOKENIZER = "o200k_base"
 
 
+def _plain(v: float) -> str:
+    """A float to 10 significant figures. `%.10g` switches to scientific notation from 1e10 (2.42057e+10), which a
+    spreadsheet's own CSV export would not write and which costs more tokens, so large numbers are written as plain
+    decimals. Tiny numbers keep `%.10g`'s notation (1.5e-07), which is the shorter form."""
+    if v.is_integer():
+        return str(int(v))
+    s = "%.10g" % v
+    if "e+" not in s:
+        return s
+    return format(Decimal(s).quantize(Decimal(1)), "f")
+
+
 def _cell(v) -> str:
     if v is None:
         return ""
     if isinstance(v, bool):
         return "TRUE" if v else "FALSE"
     if isinstance(v, float):
-        return str(int(v)) if v.is_integer() else "%.10g" % v
+        return _plain(v)
     if isinstance(v, dt.datetime):
         return v.date().isoformat() if v.time() == dt.time(0) else v.isoformat(timespec="seconds")
     if isinstance(v, dt.date):
