@@ -87,6 +87,16 @@ def _safe_pow(a, b):
     return a ** b
 
 
+def _round(x, n=0):
+    """ROUND with a bounded digits argument: Python's round() takes seconds on ROUND(5,-10^9)."""
+    n = int(n)
+    if n > 400:             # more digits than a float or any realistic integer can hold: nothing to round
+        return x
+    if n < -400:
+        return 0
+    return round(x, n)
+
+
 FUNCS = {
     "SUM": lambda *a: sum(_flat(a)),
     "AVERAGE": lambda *a: statistics.fmean(_flat(a)),
@@ -96,7 +106,7 @@ FUNCS = {
     "MEDIAN": lambda *a: statistics.median(_flat(a)),
     "STDEV": lambda *a: statistics.stdev(_flat(a)),
     "ABS": lambda x: abs(x),
-    "ROUND": lambda x, n=0: round(x, int(n)),
+    "ROUND": lambda x, n=0: _round(x, n),
     "SQRT": lambda x: math.sqrt(x),
     "POWER": lambda x, y: _safe_pow(x, y),
     "LN": lambda x: math.log(x),
