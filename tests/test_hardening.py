@@ -196,3 +196,13 @@ def test_normal_merge_still_loads():
 def test_invalid_merge_bounds_are_rejected(rng, message):
     with pytest.raises(reader.ParseError, match=message):
         reader.load(HEAD + f"```merges\n{rng}\n```\n")
+
+
+def test_round_with_a_huge_digits_argument_returns_at_once():
+    from cellprose.engine.execute import FUNCS
+    import time
+    t = time.time()
+    assert FUNCS["ROUND"](5, -10**9) == 0
+    assert FUNCS["ROUND"](5.5, 10**9) == 5.5
+    assert FUNCS["ROUND"](1234.567, -2) == 1200 and FUNCS["ROUND"](1.2345, 2) == 1.23
+    assert time.time() - t < 1

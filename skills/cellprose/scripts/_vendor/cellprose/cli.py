@@ -46,6 +46,16 @@ def _plan(files: list[Path], output: Path | None, derive, *, overwrite: bool) ->
 def _atomic(out: Path, write, *, overwrite: bool) -> None:
     """Build the file beside `out` under a temporary name, then move it into place, so a failure part-way leaves any
     existing `out` as it was. Without `overwrite` the move fails if `out` appeared in the meantime."""
+    if overwrite and os.path.lexists(out):
+        # Replacing a file by rename would swap a symlink for a plain file, fail across filesystems, and replace a pipe,
+        # a device or the target of /dev/stdout with a file nobody reads. Resolve links first, and write straight
+        # through to anything that is not a regular file (as 0.4.0 did).
+        real = Path(os.path.realpath(out))
+        special = str(out).startswith(("/dev/", "/proc/")) or (real.exists() and not real.is_file())
+        if special:
+            write(out)
+            return
+        out = real
     fd, tmp_name = tempfile.mkstemp(prefix=".cellprose-", suffix=out.suffix or ".tmp", dir=out.resolve().parent)
     os.close(fd)
     tmp = Path(tmp_name)

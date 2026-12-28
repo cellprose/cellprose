@@ -196,3 +196,39 @@ def test_encode_to_explicit_other_workbook_path_replaces_it(tmp_path):
     assert main(["encode", str(src), "-o", str(other), "--recalc", "never"]) == 0
     assert other.read_bytes() != b"unrelated"
     assert main(["encode", str(src), "-o", str(src), "--recalc", "never"]) == 1     # an input is never overwritten
+
+
+def test_encode_o_writes_through_a_symlink_and_keeps_the_link(book, tmp_path):
+    target = tmp_path / "real.sheet.md"
+    target.write_text("old")
+    link = tmp_path / "link.sheet.md"
+    link.symlink_to(target)
+    assert main(["encode", str(book), "-o", str(link), "--recalc", "never"]) == 0
+    assert link.is_symlink() and target.read_text().startswith("---")
+
+
+def test_encode_o_writes_into_a_named_pipe(book, tmp_path):
+    import threading
+    fifo = tmp_path / "pipe.sheet.md"
+    os.mkfifo(fifo)
+    got = []
+    t = threading.Thread(target=lambda: got.append(open(fifo).read()))
+    t.start()
+    assert main(["encode", str(book), "-o", str(fifo), "--recalc", "never"]) == 0
+    t.join(10)
+    assert stat_is_fifo(fifo) and got and got[0].startswith("---")
+
+
+def stat_is_fifo(p):
+    import stat
+    return stat.S_ISFIFO(os.stat(p).st_mode)
+
+
+def test_encode_o_dev_stdout_works(book, tmp_path):
+    import subprocess
+    code = ("import sys; from cellprose.cli import main; "
+            "sys.exit(main(['encode', sys.argv[1], '-o', '/dev/stdout', '--recalc', 'never']))")
+    for sink in (subprocess.PIPE, open(tmp_path / "redirected.txt", "wb")):
+        r = subprocess.run([sys.executable, "-c", code, str(book)], stdout=sink, stderr=subprocess.PIPE, timeout=60)
+        assert r.returncode == 0, r.stderr
+    assert (tmp_path / "redirected.txt").read_text().startswith("---")
