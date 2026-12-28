@@ -1,6 +1,6 @@
 # Changelog
 
-The package version and the file format version are separate. Every release below reads and writes file format v0.3.
+The package version and the file format version are separate. Full and compact files stay at file format v0.3. Subset files (`--sheet` or `--range`) are now written as format `0.4` with `profile: subset`, so a reader limited to 0.3 rejects them; see SPEC.md section 3.
 
 ## 0.5.0 (unreleased)
 
@@ -8,7 +8,7 @@ Changes that can break an existing script:
 
 - `cellprose decode` no longer overwrites an existing file. Pass `--overwrite` to replace one. An output that is one of the inputs is never allowed.
 - The MCP `write_cells` tool no longer changes the source workbook unless you pass `overwrite=true` (or choose an `output_path`, never both).
-- Subset exports are marked `profile: subset` and `decode` refuses to turn them back into a workbook.
+- Subset exports (`encode --sheet` or `--range`) are written as `cellprose: 0.4` with `profile: subset`. Tools that only read 0.3 will reject them, and `decode` refuses to turn them back into a workbook.
 - `calc` and `query` totals raise an error naming the cells when a formula has no saved result, instead of silently skipping it. Recalculate first.
 
 New:
