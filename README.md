@@ -150,7 +150,7 @@ agent `ask_workbook`, `query_table`, `calculate` and `audit_workbook`.
 Formula cells with no cached value print as `?` unless LibreOffice is installed (`recalc="auto"`). A decoded
 `.xlsx` has no cached values until Excel or LibreOffice opens it.
 
-Status: package 0.4.0, file format v0.3 (0.4 added the engine and did not change the format). Encode, decode,
+Status: package 0.5.0, file format v0.3 (0.4 added the engine and 0.5 hardened it; neither changed the format). Encode, decode,
 recalculate and encode again gives byte-identical text on the benchmark workbooks and an edge-case set ([E14](https://github.com/cellprose/cellprose/blob/main/experiments/E14-decoder-roundtrip.md)).
 
 > Cellprose was called Sheetmark until October 2026. Files with the old `sheetmark:` front-matter key still read.

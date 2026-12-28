@@ -1,0 +1,32 @@
+# Changelog
+
+The package version and the file format version are separate. Every release below reads and writes file format v0.3.
+
+## 0.5.0 (unreleased)
+
+Changes that can break an existing script:
+
+- `cellprose decode` no longer overwrites an existing file. Pass `--overwrite` to replace one. An output that is one of the inputs is never allowed.
+- The MCP `write_cells` tool no longer changes the source workbook unless you pass `overwrite=true` (or choose an `output_path`, never both).
+- Subset exports are marked `profile: subset` and `decode` refuses to turn them back into a workbook.
+- `calc` and `query` totals raise an error naming the cells when a formula has no saved result, instead of silently skipping it. Recalculate first.
+
+New:
+
+- MCP tools `workbook_slice` and `run_plan`, so an agent can use its own model: read the slice for its questions, then send one plan. `run_plan` can be pinned to the revision `workbook_slice` described.
+- `ask` answers say whether each answer was computed from workbook cells or written by the model, and name the cells read.
+- Encoding warns when the text cannot be read back as the original.
+- A static Hugging Face Space and dataset (`hf/`).
+
+Fixed:
+
+- Crafted `.sheet.md` files or formulas can no longer hang Cellprose or exhaust memory (bounded merge ranges, validated format profiles, bounded worksheet ranges).
+- Workbooks past 50,000 cells keep their dependency edges, return every typed input, and report missing array results.
+- `stats` writes large numbers as plain decimals in the CSV and Markdown baselines, so token counts are correct.
+- The "not carried" image count no longer depends on Pillow.
+- Each workbook is prepared from a single revision snapshot, and reads no longer mutate state.
+- The site viewer escapes quotes in sheet names.
+
+## 0.4.0 (16 December 2026)
+
+Added the engine (`ask`, `query`, `calc`, `audit`). See [docs/ENGINE.md](docs/ENGINE.md).
