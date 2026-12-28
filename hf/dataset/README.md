@@ -26,7 +26,7 @@ configs:
 | Path | What it is |
 |---|---|
 | `workbooks/<id>.xlsx` | The original workbook, unchanged (files that were `.xls` at the source were converted to `.xlsx` with LibreOffice) |
-| `cellprose/<id>.sheet.md` | The workbook as Cellprose v0.3 text, written by `cellprose` 0.4.0 |
+| `cellprose/<id>.sheet.md` | The workbook as Cellprose v0.3 text, written by `cellprose` from `main` at commit `3c56faa` (after 0.4.0) |
 | `questions/<id>.json` | Questions and gold answers (`type`, `q`, `truth`). Gold answers come from the workbook, not from a model |
 | `metadata.jsonl` | One row per workbook: set, licence, source URL, SHA-256 of the `.xlsx`, token counts |
 | `conformance/` | Language-neutral conformance kit: JSON workbooks, expected `.sheet.md`, decoded cells and `check.py` (CC BY 4.0) |
@@ -53,6 +53,10 @@ cellprose encode workbooks/01_sales_log.xlsx -o /tmp/out.sheet.md
 diff /tmp/out.sheet.md cellprose/01_sales_log.sheet.md   # byte-identical: the format is canonical
 python conformance/check.py --encoder "python conformance/reference/encode.py"
 ```
+
+Checked against the released package: with `cellprose` 0.4.0 from PyPI, 56 of the 57 files come out byte for byte. `rw2_enron_phillip_platter` differs by one line (`note: 'not carried: 1 image'`), which only the newer writer emits. Use `main` at the commit above to reproduce all 57.
+
+The Enron workbooks are real corporate files from a public research corpus and may contain people's names and business details. They are redistributed unchanged under the corpus's CC BY 4.0 licence.
 
 ## Licences and attribution
 
