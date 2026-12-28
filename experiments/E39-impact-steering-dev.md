@@ -37,3 +37,6 @@ E37 found the Cellprose-tools agent (`agent_cellprose_lean`) cheaper than the sh
 
 ## Limitations
 Development data, 2 repeats, 20 workbooks; one run in two parts. `whatif` shares its method with the impact truth.
+
+## Data files
+`benchmarks/results/e39_devrun/scores.csv` and `summary.csv` were regenerated on 2026-12-28 from all 480 raw runs of the E39 branch (240 per model and arm, Sonnet complete), with that branch's `score.py` (`CELLPROSE_CORPUS=benchmarks/external/devdata2`) and `lean2s` and `lean2` added to its summary arm list, which lacked them. The earlier copies predate the resumed Sonnet calls. The overall accuracies match the table above for all 12 model and arm cells. The raw runs and the agent code are not on `main`; they are in a private backup.
