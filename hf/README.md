@@ -8,7 +8,7 @@ Two things are published from here. The library itself stays on PyPI and npm.
 | `space/` | Space (Gradio, needs a paid HF plan) | Upload a workbook, see the Cellprose text and its token count next to CSV, Markdown and the raw file's XML |
 | `build_dataset.py`, `dataset/` | Dataset | 57 redistributable benchmark workbooks, their Cellprose conversions, questions, and the conformance kit |
 
-The Space installs `cellprose==0.4.0` from PyPI. Update the pin in `space/requirements.txt` when a new version ships.
+The Space installs `cellprose==0.5.0` from PyPI. Update the pin in `space/requirements.txt` when a new version ships.
 
 ## Publish
 
