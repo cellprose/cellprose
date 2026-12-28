@@ -14,6 +14,8 @@ read a spreadsheet correctly. You can put the whole text in the prompt, or give 
 and read only the sections it needs. [Which to pick](https://github.com/cellprose/cellprose#two-ways-to-use-it) depends on the size of the workbook and the
 question.
 
+Try it without installing anything: the [demo on Hugging Face](https://huggingface.co/spaces/utkarshgaikwad/cellprose) shows a workbook as Cellprose with token counts, and the [benchmark workbooks](https://huggingface.co/datasets/utkarshgaikwad/cellprose-benchmark) (a redistributable subset, with conversions, questions and the conformance kit) let you check the results yourself.
+
 ## Why Cellprose
 
 - **It keeps what CSV and MarkItDown drop.** Formulas, cell addresses, merged cells, number formats and named ranges.

@@ -29,6 +29,8 @@ pip install llama-index-readers-cellprose</pre></div>
     <div id="js" class="card"><h3>JavaScript writer</h3><p class="muted">An independent writer with no dependencies. It runs this site's playground.</p><pre>node js/bin/cellprose-encode.js book.xlsx</pre></div>
     <div id="viewer" class="card"><h3>GitHub viewer</h3><p class="muted">A browser extension for .sheet.md files on GitHub: sheet tabs, and click a cell to see its real formula and the cells it reads.</p><pre>viewer/extension</pre></div>
     <div id="kit" class="card"><h3>Conformance kit</h3><p class="muted">Language-neutral cases (JSON workbooks, expected .sheet.md, decoded cells) and a checker, for writers and readers in other languages.</p><pre>python conformance/check.py --encoder "your-encoder"</pre></div>
+    <div id="hf-demo" class="card"><h3>Hugging Face demo</h3><p class="muted">Open an .xlsx in your browser and see it as Cellprose, with token counts next to CSV, Markdown and the raw file's XML. Nothing is uploaded.</p><pre><a href="https://huggingface.co/spaces/utkarshgaikwad/cellprose">huggingface.co/spaces/utkarshgaikwad/cellprose</a></pre></div>
+    <div id="hf-data" class="card"><h3>Benchmark workbooks</h3><p class="muted">57 redistributable workbooks with their Cellprose conversions, questions and the conformance kit, on Hugging Face. A subset of the benchmark: numbers on it are not the published headline numbers.</p><pre><a href="https://huggingface.co/datasets/utkarshgaikwad/cellprose-benchmark">huggingface.co/datasets/utkarshgaikwad/cellprose-benchmark</a></pre></div>
   </div>
 </LiveBlock>
 </div>
