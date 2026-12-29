@@ -10,7 +10,7 @@
 .rb-big[aria-current="page"]{background:#dff3e7;border-color:#107c41}
 .rb-jump.ext{text-decoration:none}
 .rb-title{display:flex;align-items:center;gap:12px;height:38px;padding:0 12px;background:#107c41;color:#fff}
-.rb-logo{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:3px;background:#fff;color:#107c41;font:700 11px "Geist Mono",monospace}
+.rb-logo{display:block;width:24px;height:24px;border-radius:4px}
 .rb-doc{color:#fff!important;text-decoration:none;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .rb-doc b{font-weight:600}
 .rb-tell{margin-left:auto;color:#d6f2e2;cursor:text;text-align:left;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);border-radius:4px;height:27px;padding:0 10px;width:min(320px,36vw);font-size:13px}

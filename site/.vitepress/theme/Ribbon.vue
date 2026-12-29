@@ -169,7 +169,7 @@ const pageKey = computed(() => (tab.value === 'tools' ? current.value : tab.valu
 <template>
   <header ref="root" class="rbx">
     <div class="rb-title">
-      <span class="rb-logo" aria-hidden="true">#A</span>
+      <img class="rb-logo" :src="withBase('/logo.svg')" alt="" width="24" height="24" aria-hidden="true" />
       <a class="rb-doc" :href="withBase('/')"><b>Cellprose</b></a>
       <button class="rb-tell" type="button" @click="search" @mouseover="hover('Search', '=SEARCH(&quot;the whole site&quot;)')">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3.5 3.5" /></svg>
